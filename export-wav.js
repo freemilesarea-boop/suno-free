@@ -392,18 +392,34 @@ async function chooseOutDir() {
   return last;
 }
 
+// 지난번에 크롬이 비정상 종료됐다는 표시를 지움 → '복구' 팝업이 안 뜸
+let CONTEXT = null; // 오류로 끝날 때도 크롬을 정상 종료하려고 보관
+function markProfileCleanExit() {
+  const pref = path.resolve('profile', 'Default', 'Preferences');
+  try {
+    const j = JSON.parse(fs.readFileSync(pref, 'utf8'));
+    j.profile = { ...(j.profile || {}), exit_type: 'Normal', exited_cleanly: true };
+    fs.writeFileSync(pref, JSON.stringify(j));
+  } catch (e) {}
+}
+
 (async () => {
   fs.mkdirSync(DEBUG_DIR, { recursive: true });
 
+  markProfileCleanExit();
   // 폴더 고르는 동안 크롬도 같이 띄워서 수노를 미리 불러옴 (기다리는 시간 단축)
   const outDirP = chooseOutDir();
-  const context = await chromium.launchPersistentContext('./profile', {
+  const context = (CONTEXT = await chromium.launchPersistentContext('./profile', {
     channel: process.env.PW_CHANNEL ?? 'chrome', // 테스트용: PW_CHANNEL= 로 내장 크로미움
     headless: process.env.PW_HEADLESS === '1',
     acceptDownloads: true,
     chromiumSandbox: process.env.PW_HEADLESS !== '1', // 크롬 보안 샌드박스 켬 → '--no-sandbox' 경고줄 안 뜸
     viewport: { width: 1440, height: 900 },
-  });
+  }));
+  // 프로그램이 중간에 꺼져도 크롬을 정상 종료 (다음 실행 때 '복구' 창 안 뜨게)
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.once(sig, () => context.close().finally(() => process.exit(1)));
+  }
   const page = context.pages()[0] || (await context.newPage());
   const loadP = FROM_FILE ? Promise.resolve() : page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
 
@@ -418,8 +434,18 @@ async function chooseOutDir() {
   } else {
     await loadP;
     // 수노 곡 목록이 실제로 뜰 때까지 기다림 (로딩 중에 [시작]을 누르는 일 방지)
-    console.log('수노 불러오는 중...');
-    await page.locator('a[href*="/song/"]').first().waitFor({ state: 'attached', timeout: 120000 }).catch(() => {});
+    // 수노가 로딩(빙글빙글)에서 멈추면 20초마다 새로고침 (최대 4번)
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      console.log(attempt === 1 ? '수노 불러오는 중...' : `수노가 안 떠서 새로고침 (${attempt - 1}번째)`);
+      const ok = await page
+        .locator('a[href*="/song/"]')
+        .first()
+        .waitFor({ state: 'attached', timeout: 20000 })
+        .then(() => true)
+        .catch(() => false);
+      if (ok || attempt === 5) break;
+      await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+    }
     console.log('\n크롬 창에서 받을 곡들을 체크하세요.');
     for (;;) {
       if (APP) {
@@ -492,6 +518,7 @@ async function chooseOutDir() {
   }
 })().catch(async (e) => {
   console.error(e);
+  if (CONTEXT) await CONTEXT.close().catch(() => {});
   if (APP) await macDialog(`오류로 멈췄어요:\n${e.message}\n\n자세한 내용: logs/last-run.log`, ['확인'], { icon: 'stop' });
   process.exit(1);
 });
