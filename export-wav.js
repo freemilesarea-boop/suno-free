@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 const steps = require('./steps');
 
@@ -18,7 +19,8 @@ const DEBUG = process.argv.includes('--debug');
 const FROM_FILE = process.argv.includes('--file');
 const CREATE_URL = process.env.SUNO_CREATE_URL || 'https://suno.com/create';
 const SONG_URL = (id) => `${process.env.SUNO_SONG_BASE || 'https://suno.com/song/'}${id}`;
-const OUT_DIR = path.resolve('downloads');
+let OUT_DIR = path.resolve('downloads'); // 실행할 때 폴더 선택 창에서 바뀜
+const LAST_DIR_FILE = path.resolve('last-folder.txt');
 const DEBUG_DIR = path.resolve('debug');
 const DONE_FILE = path.resolve('done.json');
 const MIN_GAP_MS = Number(process.env.MIN_GAP_MS ?? 1000); // 곡 사이 간격 (1~3초)
@@ -295,20 +297,33 @@ async function processSong(startPage, song) {
         page = popup;
         await sleep(step.afterMs ?? 800);
       } else if (step.action === 'download') {
-        // 눌렀는데 다운로드가 안 시작되면 8초마다 다시 누름 (버튼이 아직 준비 중이었던 경우)
+        // 눌렀는데 다운로드가 안 시작되면 다시 누름:
+        //  - 수노가 "can't locate the asset" 오류를 띄우면 (WAV 가 아직 서버에 안 만들어짐) 5초 뒤 다시
+        //  - 그냥 반응이 없으면 8초 뒤 다시
         const limit = step.timeoutMs || 300000;
         let download = null;
         const dl = page.waitForEvent('download', { timeout: limit });
         dl.then((d) => (download = d)).catch(() => {});
         await target.click();
+        let lastClickAt = Date.now();
+        const assetErr = page.getByText(/can.?t locate the asset/i).filter({ visible: true });
         const until = Date.now() + limit;
         while (!download) {
-          await Promise.race([dl.catch(() => {}), sleep(step.retryEveryMs || 8000)]);
+          await Promise.race([dl.catch(() => {}), sleep(500)]);
           if (download) break;
           if (Date.now() > until) throw new Error(`${label}: 다운로드가 시작되지 않음`);
-          if (await target.isEnabled().catch(() => false)) {
+          if ((await assetErr.count().catch(() => 0)) > 0) {
+            console.log("   ↻ 수노: 아직 WAV 준비 안 됨 (can't locate the asset) → 5초 뒤 다시 누름");
+            await sleep(5000);
+          } else if (Date.now() - lastClickAt < (step.retryEveryMs || 8000)) {
+            continue;
+          } else {
             console.log('   ↻ 다운로드가 안 시작돼서 Download 를 다시 누름');
+          }
+          if (download) break;
+          if (await target.isEnabled().catch(() => false)) {
             await target.click({ timeout: 5000 }).catch(() => {});
+            lastClickAt = Date.now();
           }
         }
         const pageTitle = (await page.title()).replace(/\s*[|-]\s*Suno.*$/i, '');
@@ -331,8 +346,30 @@ async function processSong(startPage, song) {
   }
 }
 
+// 저장할 폴더 고르기: --out <폴더> 가 있으면 그걸 쓰고, 맥이면 폴더 선택 창을 띄움.
+// 창에서 취소하면 지난번 폴더(없으면 ~/suno-free/downloads) 사용.
+function chooseOutDir() {
+  const outArg = process.argv.indexOf('--out');
+  if (outArg !== -1 && process.argv[outArg + 1]) return path.resolve(process.argv[outArg + 1]);
+  let last = fs.existsSync(LAST_DIR_FILE) ? fs.readFileSync(LAST_DIR_FILE, 'utf8').trim() : '';
+  if (!last || !fs.existsSync(last)) last = OUT_DIR;
+  if (process.platform !== 'darwin' || process.env.PW_HEADLESS === '1') return last;
+  fs.mkdirSync(last, { recursive: true });
+  const script = `POSIX path of (choose folder with prompt "WAV 파일을 저장할 폴더를 고르세요" default location (POSIX file ${JSON.stringify(last)}))`;
+  try {
+    const picked = execFileSync('osascript', ['-e', script], { encoding: 'utf8' }).trim();
+    if (picked) return picked.replace(/\/$/, '');
+  } catch (e) {
+    console.log('폴더 선택을 취소해서 지난번 폴더를 씁니다.');
+  }
+  return last;
+}
+
 (async () => {
+  OUT_DIR = chooseOutDir();
   fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.writeFileSync(LAST_DIR_FILE, OUT_DIR);
+  console.log(`저장 폴더: ${OUT_DIR}`);
   fs.mkdirSync(DEBUG_DIR, { recursive: true });
 
   const context = await chromium.launchPersistentContext('./profile', {
