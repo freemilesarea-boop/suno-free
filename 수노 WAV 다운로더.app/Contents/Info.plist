@@ -11,5 +11,7 @@
   <key>CFBundleExecutable</key><string>run</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>LSUIElement</key><true/>
+  <!-- 맥이 이 앱(과 앱이 띄운 크롬)을 '백그라운드'로 보고 느리게 만드는 App Nap 끄기 -->
+  <key>NSAppSleepDisabled</key><true/>
 </dict>
 </plist>

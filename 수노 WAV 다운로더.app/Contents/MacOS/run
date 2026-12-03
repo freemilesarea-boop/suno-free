@@ -31,6 +31,7 @@ exec /bin/zsh -lic '
     fi
     # 업데이트는 뒤에서 받아둠 → 다음 실행부터 적용 (시작을 늦추지 않음)
     ( git pull -q --ff-only >/dev/null 2>&1 & )
-    node export-wav.js --app
+    # caffeinate: 받는 동안 맥이 잠들거나 프로그램을 느리게 만들지 않게
+    caffeinate -i node export-wav.js --app
   } >>"$1" 2>&1
 ' "$DIR" "$LOG"
