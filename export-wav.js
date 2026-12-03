@@ -195,7 +195,7 @@ async function openSongMenu(page, song) {
   } catch (e) {
     const links = await page.locator(`a[href*="${song.id}"]`).count();
     const menus = await page.locator(MENU_BTN).count();
-    fs.writeFileSync(path.join(DEBUG_DIR, `${tag}-create.html`), await page.content());
+    fs.writeFileSync(path.join(DEBUG_DIR, `${tag}-create.html`), await page.content().catch(() => ''));
     await page.screenshot({ path: path.join(DEBUG_DIR, `${tag}-create.png`) }).catch(() => {});
     console.log(`   - 목록에서 못 찾음 (곡 링크 ${links}개, ⋯ ${menus}개, 주소 ${page.url()}) → 곡 페이지에서 시도`);
   }
@@ -204,7 +204,7 @@ async function openSongMenu(page, song) {
   try {
     await menu.waitFor({ state: 'visible', timeout: 20000 });
   } catch (e) {
-    fs.writeFileSync(path.join(DEBUG_DIR, `${tag}-song.html`), await page.content());
+    fs.writeFileSync(path.join(DEBUG_DIR, `${tag}-song.html`), await page.content().catch(() => ''));
     throw new Error(`곡 페이지에서도 ⋯ 를 못 찾음 (주소 ${page.url()})`);
   }
   await menu.click();
@@ -401,6 +401,7 @@ async function chooseOutDir() {
     channel: process.env.PW_CHANNEL ?? 'chrome', // 테스트용: PW_CHANNEL= 로 내장 크로미움
     headless: process.env.PW_HEADLESS === '1',
     acceptDownloads: true,
+    chromiumSandbox: process.env.PW_HEADLESS !== '1', // 크롬 보안 샌드박스 켬 → '--no-sandbox' 경고줄 안 뜸
     viewport: { width: 1440, height: 900 },
   });
   const page = context.pages()[0] || (await context.newPage());
@@ -416,6 +417,9 @@ async function chooseOutDir() {
     songs = readSongsFile();
   } else {
     await loadP;
+    // 수노 곡 목록이 실제로 뜰 때까지 기다림 (로딩 중에 [시작]을 누르는 일 방지)
+    console.log('수노 불러오는 중...');
+    await page.locator('a[href*="/song/"]').first().waitFor({ state: 'attached', timeout: 120000 }).catch(() => {});
     console.log('\n크롬 창에서 받을 곡들을 체크하세요.');
     for (;;) {
       if (APP) {
@@ -431,9 +435,14 @@ async function chooseOutDir() {
       } else {
         await waitEnter('다 체크했으면 이 터미널을 클릭하고 Enter 를 누르세요 ▶ ');
       }
-      songs = await readCheckedSongs(page);
+      songs = [];
+      for (let t = 0; t < 10 && !songs.length; t++) {
+        songs = await readCheckedSongs(page).catch(() => []); // 페이지가 바뀌는 중이면 잠깐 뒤 다시
+        if (!songs.length) await sleep(500);
+      }
       if (songs.length) break;
-      fs.writeFileSync(path.join(DEBUG_DIR, 'create-page.html'), await page.content());
+      const html = await page.content().catch(() => '');
+      if (html) fs.writeFileSync(path.join(DEBUG_DIR, 'create-page.html'), html);
       console.log('체크된 곡을 찾지 못했습니다.');
       if (!APP) {
         console.log('debug/create-page.html 을 Claude 에게 보내주세요.');

@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 (async () => {
   const context = await chromium.launchPersistentContext('./profile', {
     channel: 'chrome', // 실제 설치된 크롬 사용 (구글 로그인 차단 방지)
+    chromiumSandbox: true, // '--no-sandbox' 경고줄 안 뜨게
     headless: false,
     viewport: null,
     args: ['--start-maximized'],
