@@ -14,8 +14,7 @@
 // findTimeoutMs = 버튼이 나타날 때까지 기다리는 최대 시간 (기본 15초)
 
 module.exports = [
-  // 1) 곡 페이지 → 스튜디오
-  { action: 'click', role: 'menu', name: /^More options/ },
+  // 1) (곡의 ⋯ 메뉴는 export-wav.js 가 먼저 열어둠) → 스튜디오
   { action: 'click', text: 'Open in Studio', exact: true, afterMs: 5000 },
 
   // 2) 스튜디오: 싱글트랙 → 익스포트 → 전체 곡

@@ -4,8 +4,9 @@
   "private": true,
   "description": "수노 스튜디오(싱글트랙 → 익스포트 → WAV) 다운로드를 자동 클릭으로 반복",
   "scripts": {
-    "login": "node login.js",
+    "start": "node export-wav.js",
     "export": "node export-wav.js",
+    "login": "node login.js",
     "debug": "node export-wav.js --debug",
     "record": "playwright codegen --channel=chrome --user-data-dir=./profile https://suno.com"
   },

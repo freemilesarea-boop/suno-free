@@ -1,25 +1,46 @@
-// songs.txt 에 적힌 곡들을 하나씩 열어서
-// 스튜디오 → 익스포트 → 싱글트랙 → WAV 다운로드 를 자동으로 클릭합니다.
-// 이미 받은 곡은 done.json 에 기록되어 다음 실행 때 건너뜁니다.
+// 수노 WAV 자동 다운로드 (스튜디오 경로)
 //
-//   npm run export          일반 실행
+//   npm start               크롬이 Create 화면으로 열림 → 받을 곡 체크 → 터미널에서 Enter
+//   npm start -- --file     songs.txt 에 적힌 곡 주소로 진행
 //   npm run debug           단계마다 멈춰서 화면 확인 (Playwright Inspector)
+//
+// 곡마다: ⋯ → Open in Studio → Single-track → Export menu → Full Song
+//        → Go to Song(새 탭) → ⋯ → Download → WAV → Download
+// 이미 받은 곡은 done.json 에 기록되어 다음 실행 때 건너뜁니다.
 
 const fs = require('fs');
 const path = require('path');
+const readline = require('readline');
 const { chromium } = require('playwright');
 const steps = require('./steps');
 
 const DEBUG = process.argv.includes('--debug');
+const FROM_FILE = process.argv.includes('--file');
+const CREATE_URL = process.env.SUNO_CREATE_URL || 'https://suno.com/create';
+const SONG_URL = (id) => `${process.env.SUNO_SONG_BASE || 'https://suno.com/song/'}${id}`;
 const OUT_DIR = path.resolve('downloads');
 const DEBUG_DIR = path.resolve('debug');
 const DONE_FILE = path.resolve('done.json');
-const MIN_GAP_MS = 8000; // 곡 사이 최소 간격 (계정 보호용)
-const MAX_GAP_MS = 20000;
+const MIN_GAP_MS = Number(process.env.MIN_GAP_MS ?? 8000); // 곡 사이 최소 간격 (계정 보호용)
+const MAX_GAP_MS = Number(process.env.MAX_GAP_MS ?? 20000);
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-function readSongs() {
+const loadDone = () => (fs.existsSync(DONE_FILE) ? JSON.parse(fs.readFileSync(DONE_FILE, 'utf8')) : {});
+const saveDone = (d) => fs.writeFileSync(DONE_FILE, JSON.stringify(d, null, 2));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const safeName = (s) => s.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80);
+const waitEnter = (msg) =>
+  new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    rl.question(msg, () => {
+      rl.close();
+      resolve();
+    });
+  });
+
+function readSongsFile() {
   if (!fs.existsSync('songs.txt')) {
-    console.error('songs.txt 가 없습니다. 한 줄에 곡 주소 하나씩 적어주세요. (예: https://suno.com/song/xxxx)');
+    console.error('songs.txt 가 없습니다. 한 줄에 곡 주소 하나씩 적어주세요.');
     process.exit(1);
   }
   return fs
@@ -27,17 +48,40 @@ function readSongs() {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('#'))
-    .map((l) => {
-      const id = (l.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [l])[0];
-      const url = l.startsWith('http') ? l : `https://suno.com/song/${id}`;
-      return { id, url };
-    });
+    .map((l) => ({ id: (l.match(UUID) || [l])[0], title: '' }));
 }
 
-const loadDone = () => (fs.existsSync(DONE_FILE) ? JSON.parse(fs.readFileSync(DONE_FILE, 'utf8')) : {});
-const saveDone = (d) => fs.writeFileSync(DONE_FILE, JSON.stringify(d, null, 2));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const safeName = (s) => s.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80);
+// Create 화면에서 체크된 곡들의 id/제목을 읽음
+async function readCheckedSongs(page) {
+  return page.evaluate((uuidSrc) => {
+    const uuid = new RegExp(uuidSrc, 'i');
+    const isChecked = (b) =>
+      b.checked === true ||
+      b.getAttribute('aria-checked') === 'true' ||
+      b.getAttribute('data-state') === 'checked';
+    const boxes = [...document.querySelectorAll('input[type=checkbox], [role=checkbox], [data-state=checked]')].filter(
+      isChecked,
+    );
+    const out = [];
+    const seen = new Set();
+    for (const box of boxes) {
+      // 체크박스에서 위로 올라가며 곡 링크(/song/<id>)가 들어있는 줄을 찾음
+      let el = box;
+      let link = null;
+      for (let i = 0; i < 12 && el && !link; i++) {
+        el = el.parentElement;
+        link = el && [...el.querySelectorAll('a[href*="/song/"]')].find((a) => uuid.test(a.href));
+      }
+      if (!link) continue;
+      const id = link.href.match(uuid)[0];
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const titleLink = [...el.querySelectorAll(`a[href*="${id}"]`)].find((a) => a.textContent.trim());
+      out.push({ id, title: (titleLink ? titleLink.textContent : '').trim() });
+    }
+    return out;
+  }, UUID.source);
+}
 
 function locate(page, step) {
   const visible = (l) => l.filter({ visible: true }).first(); // 숨은 같은 이름 요소는 무시
@@ -45,22 +89,48 @@ function locate(page, step) {
   const opts = { name: step.name, exact: step.exact };
   if (step.role) return visible(page.getByRole(step.role, opts));
   if (step.text) return visible(page.getByText(step.text, { exact: step.exact }));
-  // 역할을 모르면 버튼 → 메뉴항목 → 아무 글자 순으로 찾음
   return page
     .getByRole('button', opts)
     .or(page.getByRole('menuitem', opts))
-    .or(page.getByRole('tab', opts))
     .or(page.getByText(step.name, { exact: step.exact }))
     .filter({ visible: true })
     .first();
 }
 
+// 곡의 ⋯ 메뉴 열기: Create 화면 목록에서 그 곡 줄의 ⋯ 를 누름.
+// 목록에서 못 찾으면 곡 페이지로 가서 ⋯ 를 누름.
+async function openSongMenu(page, song) {
+  const menuName = /^More options/;
+  await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
+  const row = page
+    .locator('div')
+    .filter({ has: page.locator(`a[href*="${song.id}"]`) })
+    .filter({ has: page.getByRole('menu', { name: menuName }) })
+    .last(); // 가장 안쪽 = 그 곡 한 줄
+  try {
+    await row.waitFor({ state: 'attached', timeout: 20000 });
+    await row.scrollIntoViewIfNeeded();
+    await row.getByRole('menu', { name: menuName }).first().click();
+    console.log('   · 목록에서 ⋯ 열기');
+    return;
+  } catch (e) {
+    console.log('   - 목록에서 못 찾음 → 곡 페이지에서 시도');
+  }
+  await page.goto(SONG_URL(song.id), { waitUntil: 'domcontentloaded' });
+  const menu = page.getByRole('menu', { name: menuName }).filter({ visible: true }).first();
+  await menu.waitFor({ state: 'visible', timeout: 20000 });
+  await menu.click();
+  console.log('   · 곡 페이지에서 ⋯ 열기');
+}
+
 // 곡 하나 처리. 중간에 새 탭(popup)이 열리면 그 탭으로 옮겨가서 계속 진행.
-async function runSteps(startPage, song) {
+async function processSong(startPage, song) {
   let page = startPage;
   const opened = [];
   let prevSkipped = false;
   try {
+    await openSongMenu(page, song);
+    await sleep(1000);
     for (const [i, step] of steps.entries()) {
       const what = step.name || step.text || step.selector || step.ms || '';
       const label = `단계 ${i + 1}/${steps.length} (${step.action} ${what})`;
@@ -106,7 +176,8 @@ async function runSteps(startPage, song) {
           page.waitForEvent('download', { timeout: step.timeoutMs || 300000 }),
           target.click(),
         ]);
-        const title = safeName((await page.title()).replace(/\s*[|-]\s*Suno.*$/i, '')) || 'suno';
+        const pageTitle = (await page.title()).replace(/\s*[|-]\s*Suno.*$/i, '');
+        const title = safeName(song.title || pageTitle) || 'suno';
         const ext = path.extname(download.suggestedFilename()) || '.wav';
         const file = path.join(OUT_DIR, `${title}_${song.id.slice(0, 8)}${ext}`);
         await download.saveAs(file);
@@ -115,9 +186,8 @@ async function runSteps(startPage, song) {
     }
     throw new Error('마지막에 download 단계가 없습니다 (steps.js 확인)');
   } catch (e) {
-    // 실패 화면은 실제로 멈춘 탭 기준으로 캡처
     const shot = path.join(DEBUG_DIR, `${song.id.slice(0, 8)}.png`);
-    await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
+    await page.screenshot({ path: shot }).catch(() => {});
     e.message += `\n     화면 캡처: ${shot}`;
     throw e;
   } finally {
@@ -128,10 +198,6 @@ async function runSteps(startPage, song) {
 (async () => {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.mkdirSync(DEBUG_DIR, { recursive: true });
-  const songs = readSongs();
-  const done = loadDone();
-  const todo = songs.filter((s) => !done[s.id]);
-  console.log(`전체 ${songs.length}곡 / 이미 받음 ${songs.length - todo.length}곡 / 이번에 받을 곡 ${todo.length}곡`);
 
   const context = await chromium.launchPersistentContext('./profile', {
     channel: process.env.PW_CHANNEL ?? 'chrome', // 테스트용: PW_CHANNEL= 로 내장 크로미움
@@ -141,15 +207,35 @@ async function runSteps(startPage, song) {
   });
   const page = context.pages()[0] || (await context.newPage());
 
+  let songs;
+  if (FROM_FILE) {
+    songs = readSongsFile();
+  } else {
+    await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
+    console.log('\n크롬 창에서 받을 곡들을 체크하세요.');
+    await waitEnter('다 체크했으면 이 터미널을 클릭하고 Enter 를 누르세요 ▶ ');
+    songs = await readCheckedSongs(page);
+    if (!songs.length) {
+      fs.writeFileSync(path.join(DEBUG_DIR, 'create-page.html'), await page.content());
+      console.log('체크된 곡을 찾지 못했습니다. debug/create-page.html 을 Claude 에게 보내주세요.');
+      await context.close();
+      return;
+    }
+    console.log('\n체크된 곡:');
+    songs.forEach((s, i) => console.log(`  ${i + 1}. ${s.title || s.id}`));
+  }
+
+  const done = loadDone();
+  const todo = songs.filter((s) => !done[s.id]);
+  console.log(`\n전체 ${songs.length}곡 / 이미 받음 ${songs.length - todo.length}곡 / 이번에 받을 곡 ${todo.length}곡`);
+
   let ok = 0;
   let fail = 0;
   for (const [n, song] of todo.entries()) {
-    console.log(`\n[${n + 1}/${todo.length}] ${song.url}`);
+    console.log(`\n[${n + 1}/${todo.length}] ${song.title || song.id}`);
     try {
-      await page.goto(song.url, { waitUntil: 'domcontentloaded' });
-      await sleep(3000);
-      const file = await runSteps(page, song);
-      done[song.id] = { file, at: new Date().toISOString() };
+      const file = await processSong(page, song);
+      done[song.id] = { title: song.title, file, at: new Date().toISOString() };
       saveDone(done);
       ok++;
       console.log(`   ✔ 저장: ${file}`);
