@@ -99,8 +99,10 @@ function locate(page, step) {
 
 // 곡의 ⋯ 메뉴 열기: Create 화면 목록에서 그 곡 줄의 ⋯ 를 누름.
 // 목록에서 못 찾으면 곡 페이지로 가서 ⋯ 를 누름.
+// ⋯ 버튼: aria-label 이 "More options..." 인 버튼, 또는 메뉴를 여는 버튼
+const MENU_BTN = 'button[aria-label^="More options"], [role=button][aria-label^="More options"], button[aria-haspopup="menu"]';
+
 async function openSongMenu(page, song) {
-  const menuName = /^More options/;
   const tag = song.id.slice(0, 8);
   if (!page.url().startsWith(CREATE_URL)) await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
   const link = page.locator(`a[href*="${song.id}"]`).first();
@@ -112,21 +114,21 @@ async function openSongMenu(page, song) {
     const row = page
       .locator('div')
       .filter({ has: page.locator(`a[href*="${song.id}"]`) })
-      .filter({ has: page.getByRole('menu', { name: menuName }) })
+      .filter({ has: page.locator(MENU_BTN) })
       .last(); // 가장 안쪽 = 그 곡 한 줄
     await row.waitFor({ state: 'attached', timeout: 5000 });
-    await row.getByRole('menu', { name: menuName }).first().click();
+    await row.locator(MENU_BTN).last().click(); // 줄 맨 오른쪽 ⋯
     console.log('   · 목록에서 ⋯ 열기');
     return;
   } catch (e) {
     const links = await page.locator(`a[href*="${song.id}"]`).count();
-    const menus = await page.getByRole('menu', { name: menuName }).count();
+    const menus = await page.locator(MENU_BTN).count();
     fs.writeFileSync(path.join(DEBUG_DIR, `${tag}-create.html`), await page.content());
     await page.screenshot({ path: path.join(DEBUG_DIR, `${tag}-create.png`) }).catch(() => {});
     console.log(`   - 목록에서 못 찾음 (곡 링크 ${links}개, ⋯ ${menus}개, 주소 ${page.url()}) → 곡 페이지에서 시도`);
   }
   await page.goto(SONG_URL(song.id), { waitUntil: 'domcontentloaded' });
-  const menu = page.getByRole('menu', { name: menuName }).filter({ visible: true }).first();
+  const menu = page.locator('button[aria-label^="More options for"], ' + MENU_BTN).filter({ visible: true }).first();
   try {
     await menu.waitFor({ state: 'visible', timeout: 20000 });
   } catch (e) {

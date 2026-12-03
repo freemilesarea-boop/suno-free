@@ -26,7 +26,7 @@ module.exports = [
   { action: 'popup', role: 'link', name: 'Go to Song', exact: true, findTimeoutMs: 5 * 60 * 1000 },
 
   // 4) 내보낸 곡 페이지: ⋯ → Download → 형식 WAV 선택 → Download
-  { action: 'click', role: 'menu', name: /^More options for/, findTimeoutMs: 30000 },
+  { action: 'click', selector: 'button[aria-label^="More options for"], button[aria-label^="More options"]', findTimeoutMs: 30000 },
   { action: 'click', text: 'Download', exact: true },
   // 형식 선택 칸이 M4A/MP3 로 돼 있으면 열어서 WAV 로 바꿈 (이미 WAV 면 건너뜀)
   { action: 'click', role: 'button', name: /^(M4A|MP3)$/, optional: true, findTimeoutMs: 3000 },
