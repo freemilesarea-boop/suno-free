@@ -81,50 +81,73 @@ function readSongsFile() {
 }
 
 // Create 화면에서 체크된 곡들의 id/제목을 읽음.
-// 체크박스와 "화면에서 같은 줄(세로 위치가 가장 가까운)"에 있는 곡 링크를 그 곡으로 봄.
-// (HTML 구조를 타고 올라가는 방식은 구조가 다르면 맨 위 곡을 잘못 집어서 바꿈)
+// 1) 체크박스에서 위로 올라가다 처음 만나는 '곡이 들어있는 덩어리'에 곡이 딱 1개면 그 곡 (보통의 경우)
+// 2) 여러 곡이 섞여 있으면(구조가 특이한 경우) 화면에서 같은 줄(세로 위치)에 있는 곡
 async function readCheckedSongs(page) {
-  return page.evaluate((uuidSrc) => {
+  const res = await page.evaluate((uuidSrc) => {
     const uuid = new RegExp(uuidSrc, 'i');
     const isChecked = (b) =>
       b.checked === true ||
       b.getAttribute('aria-checked') === 'true' ||
       b.getAttribute('data-state') === 'checked';
-    const visibleRect = (el) => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? r : null;
+    const songLinks = (root) => [...root.querySelectorAll('a[href*="/song/"]')].filter((a) => uuid.test(a.href));
+    const idOf = (a) => a.href.match(uuid)[0];
+    // 숨겨진 input 대신 실제로 보이는 크기(8px 이상)의 감싼 요소 위치
+    const shownRect = (el) => {
+      for (let k = 0; el && k < 6; k++, el = el.parentElement) {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 8 && r.height >= 8) return r;
+      }
+      return null;
     };
-    const links = [...document.querySelectorAll('a[href*="/song/"]')]
-      .filter((a) => uuid.test(a.href))
-      .map((a) => ({ a, id: a.href.match(uuid)[0], r: visibleRect(a) }))
-      .filter((l) => l.r);
+    const allLinks = songLinks(document)
+      .map((a) => ({ a, id: idOf(a), r: a.getBoundingClientRect() }))
+      .filter((l) => l.r.width > 0 && l.r.height > 0);
+
     const boxes = [...document.querySelectorAll('input[type=checkbox], [role=checkbox], [data-state=checked]')].filter(
       isChecked,
     );
     const out = [];
     const seen = new Set();
+    const how = [];
     for (const box of boxes) {
-      // 숨은 input 이면 화면에 보이는 감싼 요소 기준
+      let id = null;
+      // 1) 구조로 찾기
       let el = box;
-      let br = visibleRect(el);
-      for (let k = 0; !br && k < 4 && el.parentElement; k++) br = visibleRect((el = el.parentElement));
-      if (!br) continue;
-      const cy = br.top + br.height / 2;
-      let best = null;
-      for (const l of links) {
-        if (l.r.left < br.left) continue; // 곡 제목은 체크박스 오른쪽에 있음
-        const d = Math.abs(l.r.top + l.r.height / 2 - cy);
-        if (!best || d < best.d) best = { ...l, d };
+      for (let k = 0; k < 15 && el && !id; k++) {
+        el = el.parentElement;
+        if (!el) break;
+        const ids = [...new Set(songLinks(el).map(idOf))];
+        if (ids.length === 1) id = ids[0];
+        if (ids.length > 1) break; // 여러 곡 → 구조로는 판단 불가
       }
-      if (!best || best.d > 80) continue; // 같은 줄에 곡이 없으면 무시
-      if (seen.has(best.id)) continue;
-      seen.add(best.id);
-      const titled = links.find((l) => l.id === best.id && l.a.textContent.trim());
-      out.push({ id: best.id, title: (titled ? titled.a.textContent : '').trim() });
+      if (id) how.push('구조');
+      // 2) 위치로 찾기
+      if (!id) {
+        const br = shownRect(box);
+        if (br) {
+          const cy = br.top + br.height / 2;
+          let best = null;
+          for (const l of allLinks) {
+            if (l.r.left < br.left) continue;
+            const d = Math.abs(l.r.top + l.r.height / 2 - cy);
+            if (!best || d < best.d) best = { id: l.id, d };
+          }
+          if (best && best.d <= 80) {
+            id = best.id;
+            how.push('위치');
+          }
+        }
+      }
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const titled = allLinks.find((l) => l.id === id && l.a.textContent.trim());
+      out.push({ id, title: (titled ? titled.a.textContent : '').trim() });
     }
-    // 화면 위→아래 순서로
-    return out;
+    return { songs: out, boxes: boxes.length, how };
   }, UUID.source);
+  console.log(`(체크박스 ${res.boxes}개 감지 → 곡 ${res.songs.length}개 / 찾은 방법: ${res.how.join(',') || '-'})`);
+  return res.songs;
 }
 
 // 체크된 곡 체크박스를 전부 풂 (여러 곡이 체크돼 있으면 ⋯ 가 '여러 곡용 메뉴'로 바뀌기 때문)
