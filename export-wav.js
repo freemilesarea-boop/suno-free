@@ -21,8 +21,8 @@ const SONG_URL = (id) => `${process.env.SUNO_SONG_BASE || 'https://suno.com/song
 const OUT_DIR = path.resolve('downloads');
 const DEBUG_DIR = path.resolve('debug');
 const DONE_FILE = path.resolve('done.json');
-const MIN_GAP_MS = Number(process.env.MIN_GAP_MS ?? 8000); // 곡 사이 최소 간격 (계정 보호용)
-const MAX_GAP_MS = Number(process.env.MAX_GAP_MS ?? 20000);
+const MIN_GAP_MS = Number(process.env.MIN_GAP_MS ?? 1000); // 곡 사이 간격 (1~3초)
+const MAX_GAP_MS = Number(process.env.MAX_GAP_MS ?? 3000);
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 const loadDone = () => (fs.existsSync(DONE_FILE) ? JSON.parse(fs.readFileSync(DONE_FILE, 'utf8')) : {});
