@@ -1,26 +1,36 @@
-// 곡 하나당 실행할 클릭 순서.
-// 실제 수노 화면의 버튼 이름과 다르면 여기만 고치면 됩니다.
-// (정확한 이름은 `npm run record` 로 직접 클릭을 녹화하면 나옵니다. README 참고)
+// 곡 하나당 실행할 클릭 순서 — 실제 수노 화면에서 녹화한 내용 기준 (2026-12)
+//
+// 흐름: 곡 페이지 ⋯ → Open in Studio → Single-track → Export menu → Full Song
+//       → (내보낸 곡이 새로 생김) Go to Song (새 탭) → ⋯ → Download → WAV → Download
 //
 // action 종류:
-//   click    : 버튼/메뉴 클릭.  role(선택) + name(글자, 정규식 가능) 으로 찾음
-//              또는 selector 에 CSS/Playwright 선택자를 직접 넣어도 됨
+//   click    : 클릭.  role + name, 또는 text, 또는 selector 로 찾음
+//   popup    : 클릭하면 새 탭이 열림 → 그 탭으로 옮겨서 다음 단계 진행
+//   download : 클릭하면 파일이 내려옴 → downloads/ 에 저장
 //   wait     : ms 만큼 대기
-//   download : 이 클릭이 파일 다운로드를 일으킴 → 받아서 저장 (WAV 렌더링 대기 포함)
-//
-// optional: true 인 단계는 못 찾아도 건너뜀 (예: 가끔만 뜨는 확인 창)
+// exact: true  = 글자가 정확히 같을 때만
+// optional: true = 없으면 건너뜀
+// ifPrevious: true = 바로 앞 단계를 건너뛰었으면 이것도 건너뜀
+// findTimeoutMs = 버튼이 나타날 때까지 기다리는 최대 시간 (기본 15초)
 
 module.exports = [
-  // 1) 곡 페이지에서 스튜디오로 열기
-  { action: 'click', role: 'button', name: /더 보기|More|More options|⋯/i, optional: true },
-  { action: 'click', name: /스튜디오에서 열기|스튜디오|Open in Studio|Studio/i },
-  { action: 'wait', ms: 4000 }, // 스튜디오 로딩
+  // 1) 곡 페이지 → 스튜디오
+  { action: 'click', role: 'menu', name: /^More options/ },
+  { action: 'click', text: 'Open in Studio', exact: true, afterMs: 5000 },
 
-  // 2) 익스포트 → 싱글트랙 → WAV
-  { action: 'click', name: /내보내기|익스포트|Export/i },
-  { action: 'click', name: /싱글 ?트랙|Single ?Track/i },
-  { action: 'click', name: /^WAV$|WAV/i, optional: true },
+  // 2) 스튜디오: 싱글트랙 → 익스포트 → 전체 곡
+  { action: 'click', role: 'button', name: /^Single-track/, findTimeoutMs: 60000 },
+  { action: 'click', role: 'button', name: 'Export menu', exact: true },
+  { action: 'click', role: 'button', name: 'Full Song', exact: true },
 
-  // 3) 다운로드 (렌더링이 끝나고 파일이 내려올 때까지 기다림)
-  { action: 'download', name: /다운로드|Download/i, timeoutMs: 5 * 60 * 1000 },
+  // 3) 내보내기가 끝나면 뜨는 "Go to Song" → 새 탭으로 열림 (렌더링 최대 5분 대기)
+  { action: 'popup', role: 'link', name: 'Go to Song', exact: true, findTimeoutMs: 5 * 60 * 1000 },
+
+  // 4) 내보낸 곡 페이지: ⋯ → Download → 형식 WAV 선택 → Download
+  { action: 'click', role: 'menu', name: /^More options for/, findTimeoutMs: 30000 },
+  { action: 'click', text: 'Download', exact: true },
+  // 형식 선택 칸이 M4A/MP3 로 돼 있으면 열어서 WAV 로 바꿈 (이미 WAV 면 건너뜀)
+  { action: 'click', role: 'button', name: /^(M4A|MP3)$/, optional: true, findTimeoutMs: 3000 },
+  { action: 'click', role: 'button', name: 'WAV', exact: true, ifPrevious: true },
+  { action: 'download', role: 'button', name: 'Download', exact: true, timeoutMs: 5 * 60 * 1000 },
 ];

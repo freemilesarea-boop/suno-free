@@ -40,54 +40,89 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const safeName = (s) => s.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80);
 
 function locate(page, step) {
-  if (step.selector) return page.locator(step.selector).first();
-  if (step.role) return page.getByRole(step.role, { name: step.name }).first();
+  const visible = (l) => l.filter({ visible: true }).first(); // 숨은 같은 이름 요소는 무시
+  if (step.selector) return visible(page.locator(step.selector));
+  const opts = { name: step.name, exact: step.exact };
+  if (step.role) return visible(page.getByRole(step.role, opts));
+  if (step.text) return visible(page.getByText(step.text, { exact: step.exact }));
   // 역할을 모르면 버튼 → 메뉴항목 → 아무 글자 순으로 찾음
   return page
-    .getByRole('button', { name: step.name })
-    .or(page.getByRole('menuitem', { name: step.name }))
-    .or(page.getByRole('tab', { name: step.name }))
-    .or(page.getByText(step.name))
+    .getByRole('button', opts)
+    .or(page.getByRole('menuitem', opts))
+    .or(page.getByRole('tab', opts))
+    .or(page.getByText(step.name, { exact: step.exact }))
+    .filter({ visible: true })
     .first();
 }
 
-async function runSteps(page, song) {
-  for (const [i, step] of steps.entries()) {
-    const label = `단계 ${i + 1}/${steps.length} (${step.action} ${step.name || step.selector || step.ms || ''})`;
-    if (DEBUG) await page.pause();
+// 곡 하나 처리. 중간에 새 탭(popup)이 열리면 그 탭으로 옮겨가서 계속 진행.
+async function runSteps(startPage, song) {
+  let page = startPage;
+  const opened = [];
+  let prevSkipped = false;
+  try {
+    for (const [i, step] of steps.entries()) {
+      const what = step.name || step.text || step.selector || step.ms || '';
+      const label = `단계 ${i + 1}/${steps.length} (${step.action} ${what})`;
+      if (DEBUG) await page.pause();
 
-    if (step.action === 'wait') {
-      await sleep(step.ms);
-      continue;
-    }
-
-    const target = locate(page, step);
-    try {
-      await target.waitFor({ state: 'visible', timeout: step.findTimeoutMs || 15000 });
-    } catch (e) {
-      if (step.optional) {
-        console.log(`   - ${label}: 없음, 건너뜀`);
+      if (step.action === 'wait') {
+        await sleep(step.ms);
         continue;
       }
-      throw new Error(`${label}: 버튼을 찾지 못했습니다`);
-    }
+      if (step.ifPrevious && prevSkipped) {
+        console.log(`   - ${label}: 앞 단계를 건너뛰어서 같이 건너뜀`);
+        continue;
+      }
+      prevSkipped = false;
 
-    if (step.action === 'click') {
-      await target.click();
-      await sleep(800);
-    } else if (step.action === 'download') {
-      const [download] = await Promise.all([
-        page.waitForEvent('download', { timeout: step.timeoutMs || 300000 }),
-        target.click(),
-      ]);
-      const title = safeName((await page.title()).replace(/\s*[|-]\s*Suno.*$/i, '')) || 'suno';
-      const ext = path.extname(download.suggestedFilename()) || '.wav';
-      const file = path.join(OUT_DIR, `${title}_${song.id.slice(0, 8)}${ext}`);
-      await download.saveAs(file);
-      return file;
+      const target = locate(page, step);
+      try {
+        await target.waitFor({ state: 'visible', timeout: step.findTimeoutMs || 15000 });
+      } catch (e) {
+        if (step.optional) {
+          console.log(`   - ${label}: 없음, 건너뜀`);
+          prevSkipped = true;
+          continue;
+        }
+        throw new Error(`${label}: 버튼을 찾지 못했습니다`);
+      }
+      console.log(`   · ${label}`);
+
+      if (step.action === 'click') {
+        await target.click();
+        await sleep(step.afterMs ?? 1000);
+      } else if (step.action === 'popup') {
+        const [popup] = await Promise.all([
+          page.context().waitForEvent('page', { timeout: 30000 }),
+          target.click(),
+        ]);
+        await popup.waitForLoadState('domcontentloaded');
+        opened.push(popup);
+        page = popup;
+        await sleep(step.afterMs ?? 3000);
+      } else if (step.action === 'download') {
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: step.timeoutMs || 300000 }),
+          target.click(),
+        ]);
+        const title = safeName((await page.title()).replace(/\s*[|-]\s*Suno.*$/i, '')) || 'suno';
+        const ext = path.extname(download.suggestedFilename()) || '.wav';
+        const file = path.join(OUT_DIR, `${title}_${song.id.slice(0, 8)}${ext}`);
+        await download.saveAs(file);
+        return file;
+      }
     }
+    throw new Error('마지막에 download 단계가 없습니다 (steps.js 확인)');
+  } catch (e) {
+    // 실패 화면은 실제로 멈춘 탭 기준으로 캡처
+    const shot = path.join(DEBUG_DIR, `${song.id.slice(0, 8)}.png`);
+    await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
+    e.message += `\n     화면 캡처: ${shot}`;
+    throw e;
+  } finally {
+    for (const p of opened) await p.close().catch(() => {});
   }
-  throw new Error('마지막에 download 단계가 없습니다 (steps.js 확인)');
 }
 
 (async () => {
@@ -120,9 +155,7 @@ async function runSteps(page, song) {
       console.log(`   ✔ 저장: ${file}`);
     } catch (e) {
       fail++;
-      const shot = path.join(DEBUG_DIR, `${song.id.slice(0, 8)}.png`);
-      await page.screenshot({ path: shot, fullPage: true }).catch(() => {});
-      console.log(`   ✘ 실패: ${e.message}\n     화면 캡처: ${shot}`);
+      console.log(`   ✘ 실패: ${e.message}`);
     }
     if (n < todo.length - 1) await sleep(MIN_GAP_MS + Math.random() * (MAX_GAP_MS - MIN_GAP_MS));
   }
