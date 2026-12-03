@@ -8,6 +8,7 @@
 //   click    : 클릭.  role + name, 또는 text, 또는 selector 로 찾음
 //   popup    : 클릭하면 새 탭이 열림 → 그 탭으로 옮겨서 다음 단계 진행
 //   download : 클릭하면 파일이 내려옴 → downloads/ 에 저장
+//   waitFor  : 그 버튼이 보이고 눌릴 수 있을 때까지 기다리기만 함
 //   wait     : ms 만큼 대기
 // exact: true  = 글자가 정확히 같을 때만
 // optional: true = 없으면 건너뜀
@@ -32,6 +33,8 @@ module.exports = [
   // 4) 내보낸 곡 페이지: ⋯ → Download → 형식 WAV 선택 → Download
   { action: 'click', selector: 'button[aria-label^="More options for"], button[aria-label^="More options"]', findTimeoutMs: 30000 },
   { action: 'click', text: 'Download', exact: true },
+  // 다운로드 창이 파일을 준비하는 동안 기다림 (Download 버튼이 눌릴 수 있게 될 때까지, 최대 5분)
+  { action: 'waitFor', role: 'button', name: 'Download', exact: true, findTimeoutMs: 5 * 60 * 1000 },
   // 형식 선택 칸이 M4A/MP3 로 돼 있으면 열어서 WAV 로 바꿈 (이미 WAV 면 건너뜀)
   { action: 'click', role: 'button', name: /^(M4A|MP3)$/, optional: true, findTimeoutMs: 3000 },
   { action: 'click', role: 'button', name: 'WAV', exact: true, ifPrevious: true },

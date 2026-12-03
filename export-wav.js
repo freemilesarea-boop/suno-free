@@ -189,7 +189,14 @@ async function processSong(startPage, song) {
       }
       console.log(`   · ${label}`);
 
-      if (step.action === 'hover') {
+      if (step.action === 'waitFor') {
+        const until = Date.now() + (step.findTimeoutMs || 15000);
+        while (!(await target.isEnabled().catch(() => false))) {
+          if (Date.now() > until) throw new Error(`${label}: 버튼이 끝내 눌릴 수 있는 상태가 안 됨`);
+          await sleep(1000);
+        }
+        await sleep(step.afterMs ?? 1000);
+      } else if (step.action === 'hover') {
         await target.hover();
         await sleep(step.afterMs ?? 800);
       } else if (step.action === 'click') {
@@ -213,6 +220,7 @@ async function processSong(startPage, song) {
         const pageTitle = (await page.title()).replace(/\s*[|-]\s*Suno.*$/i, '');
         const title = safeName(song.title || pageTitle) || 'suno';
         const ext = path.extname(download.suggestedFilename()) || '.wav';
+        if (ext.toLowerCase() !== '.wav') console.log(`   ⚠ 받은 파일 형식이 WAV 가 아님: ${download.suggestedFilename()}`);
         const file = path.join(OUT_DIR, `${title}_${song.id.slice(0, 8)}${ext}`);
         await download.saveAs(file);
         return file;
