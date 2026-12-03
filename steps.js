@@ -34,7 +34,8 @@ module.exports = [
   { action: 'click', selector: 'button[aria-label^="More options for"], button[aria-label^="More options"]', findTimeoutMs: 30000 },
   { action: 'click', text: 'Download', exact: true },
   // 다운로드 창이 파일을 준비하는 동안 기다림 (Download 버튼이 눌릴 수 있게 될 때까지, 최대 5분)
-  { action: 'waitFor', role: 'button', name: 'Download', exact: true, findTimeoutMs: 5 * 60 * 1000 },
+  // 새로 내보낸 곡은 잠깐 Download 가 잠겨(🔒) 있음 → 8초 안에 창이 안 뜨면 ⋯ → Download 를 다시 누름
+  { action: 'waitFor', role: 'button', name: 'Download', exact: true, findTimeoutMs: 5 * 60 * 1000, reopenSteps: 2, reopenEveryMs: 8000 },
   // 형식 선택 칸이 M4A/MP3 로 돼 있으면 열어서 WAV 로 바꿈 (이미 WAV 면 건너뜀)
   { action: 'click', role: 'button', name: /^(M4A|MP3)$/, optional: true, findTimeoutMs: 3000 },
   { action: 'click', role: 'button', name: 'WAV', exact: true, ifPrevious: true },

@@ -165,6 +165,47 @@ async function processSong(startPage, song) {
       }
       prevSkipped = false;
 
+      // waitFor + reopenSteps: 준비될 때까지 기다리되, 일정 시간 안 뜨면
+      // 메뉴를 닫고(Esc) 바로 앞 단계들(⋯ → Download)을 다시 눌러봄 — 다운로드가 잠겨(🔒) 있을 때
+      if (step.action === 'waitFor' && step.reopenSteps) {
+        const until = Date.now() + (step.findTimeoutMs || 300000);
+        const prevSteps = steps.slice(Math.max(0, i - step.reopenSteps), i);
+        const t = locate(page, step);
+        for (let round = 1; ; round++) {
+          const slice = Date.now() + (step.reopenEveryMs || 8000);
+          let ready = false;
+          while (Date.now() < slice) {
+            if ((await t.isVisible().catch(() => false)) && (await t.isEnabled().catch(() => false))) {
+              ready = true;
+              break;
+            }
+            await sleep(300);
+          }
+          if (ready) break;
+          // 창은 떠 있는데 아직 준비 중이면 닫지 말고 계속 기다림
+          const dialogOpen =
+            (await t.isVisible().catch(() => false)) ||
+            (await page.getByRole('dialog').filter({ visible: true }).count().catch(() => 0)) > 0;
+          if (dialogOpen && Date.now() < until) {
+            round--;
+            continue;
+          }
+          if (Date.now() > until) throw new Error(`${label}: 다운로드 창이 끝내 안 열림`);
+          console.log(`   ↻ 다운로드 창이 안 열림 (아직 잠김?) → 메뉴 닫고 다시 시도 (${round}번째)`);
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+          await page.mouse.move(5, 5); // 하위 메뉴가 마우스에 걸려 열리지 않게
+          await sleep(3000);
+          for (const ps of prevSteps) {
+            await locate(page, ps).click({ timeout: 10000 }).catch(() => {});
+            await sleep(1000);
+          }
+        }
+        console.log(`   · ${label}`);
+        await sleep(step.afterMs ?? 300);
+        continue;
+      }
+
       const target = locate(page, step);
       try {
         // retryPrev: 못 찾으면 바로 앞 클릭을 다시 눌러봄 (메뉴가 안 열렸을 때)
