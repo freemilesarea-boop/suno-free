@@ -117,8 +117,10 @@ async function openSongMenu(page, song) {
       .filter({ has: page.locator(MENU_BTN) })
       .last(); // 가장 안쪽 = 그 곡 한 줄
     await row.waitFor({ state: 'attached', timeout: 5000 });
-    await row.locator(MENU_BTN).last().click(); // 줄 맨 오른쪽 ⋯
-    console.log('   · 목록에서 ⋯ 열기');
+    const btn = row.locator(MENU_BTN).last(); // 줄 맨 오른쪽 ⋯
+    const btnName = (await btn.getAttribute('aria-label')) || (await btn.innerText().catch(() => '')) || '?';
+    await btn.click();
+    console.log(`   · 목록에서 ⋯ 열기 (누른 버튼: "${btnName.trim()}", 줄 안 메뉴버튼 ${await row.locator(MENU_BTN).count()}개)`);
     return;
   } catch (e) {
     const links = await page.locator(`a[href*="${song.id}"]`).count();

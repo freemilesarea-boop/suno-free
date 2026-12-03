@@ -15,7 +15,7 @@
 
 module.exports = [
   // 1) (곡의 ⋯ 메뉴는 export-wav.js 가 먼저 열어둠) → 스튜디오
-  { action: 'click', text: 'Open in Studio', exact: true, afterMs: 5000 },
+  { action: 'click', text: /Open in Studio/i, afterMs: 5000 }, // 'Open in Studio' 옆에 다른 글자가 붙어 있어도 찾음
 
   // 2) 스튜디오: 싱글트랙 → 익스포트 → 전체 곡
   { action: 'click', role: 'button', name: /^Single-track/, findTimeoutMs: 60000 },
