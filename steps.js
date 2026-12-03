@@ -4,6 +4,7 @@
 //       → (내보낸 곡이 새로 생김) Go to Song (새 탭) → ⋯ → Download → WAV → Download
 //
 // action 종류:
+//   hover    : 마우스만 올림 (하위 메뉴 ▸ 열기)
 //   click    : 클릭.  role + name, 또는 text, 또는 selector 로 찾음
 //   popup    : 클릭하면 새 탭이 열림 → 그 탭으로 옮겨서 다음 단계 진행
 //   download : 클릭하면 파일이 내려옴 → downloads/ 에 저장
@@ -15,6 +16,7 @@
 
 module.exports = [
   // 1) (곡의 ⋯ 메뉴는 export-wav.js 가 먼저 열어둠) → 스튜디오
+  { action: 'hover', name: 'Edit', exact: true }, // Edit ▸ 하위 메뉴 열기
   { action: 'click', text: /Open in Studio/i, afterMs: 5000 }, // 'Open in Studio' 옆에 다른 글자가 붙어 있어도 찾음
 
   // 2) 스튜디오: 싱글트랙 → 익스포트 → 전체 곡

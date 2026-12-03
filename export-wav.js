@@ -177,7 +177,10 @@ async function processSong(startPage, song) {
       }
       console.log(`   · ${label}`);
 
-      if (step.action === 'click') {
+      if (step.action === 'hover') {
+        await target.hover();
+        await sleep(step.afterMs ?? 800);
+      } else if (step.action === 'click') {
         await target.click();
         await sleep(step.afterMs ?? 1000);
       } else if (step.action === 'popup') {
