@@ -416,7 +416,6 @@ function markProfileCleanExit() {
     channel: process.env.PW_CHANNEL ?? 'chrome', // 테스트용: PW_CHANNEL= 로 내장 크로미움
     headless: process.env.PW_HEADLESS === '1',
     acceptDownloads: true,
-    chromiumSandbox: process.env.PW_HEADLESS !== '1', // 크롬 보안 샌드박스 켬 → '--no-sandbox' 경고줄 안 뜸
     viewport: { width: 1440, height: 900 },
   }));
   console.log(`${since()} 크롬 켜짐`);
