@@ -101,24 +101,38 @@ function locate(page, step) {
 // 목록에서 못 찾으면 곡 페이지로 가서 ⋯ 를 누름.
 async function openSongMenu(page, song) {
   const menuName = /^More options/;
-  await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
-  const row = page
-    .locator('div')
-    .filter({ has: page.locator(`a[href*="${song.id}"]`) })
-    .filter({ has: page.getByRole('menu', { name: menuName }) })
-    .last(); // 가장 안쪽 = 그 곡 한 줄
+  const tag = song.id.slice(0, 8);
+  if (!page.url().startsWith(CREATE_URL)) await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
+  const link = page.locator(`a[href*="${song.id}"]`).first();
   try {
-    await row.waitFor({ state: 'attached', timeout: 20000 });
-    await row.scrollIntoViewIfNeeded();
+    await link.waitFor({ state: 'attached', timeout: 20000 });
+    await link.scrollIntoViewIfNeeded();
+    await link.hover(); // ⋯ 버튼이 마우스를 올려야 생기는 경우 대비
+    await sleep(500);
+    const row = page
+      .locator('div')
+      .filter({ has: page.locator(`a[href*="${song.id}"]`) })
+      .filter({ has: page.getByRole('menu', { name: menuName }) })
+      .last(); // 가장 안쪽 = 그 곡 한 줄
+    await row.waitFor({ state: 'attached', timeout: 5000 });
     await row.getByRole('menu', { name: menuName }).first().click();
     console.log('   · 목록에서 ⋯ 열기');
     return;
   } catch (e) {
-    console.log('   - 목록에서 못 찾음 → 곡 페이지에서 시도');
+    const links = await page.locator(`a[href*="${song.id}"]`).count();
+    const menus = await page.getByRole('menu', { name: menuName }).count();
+    fs.writeFileSync(path.join(DEBUG_DIR, `${tag}-create.html`), await page.content());
+    await page.screenshot({ path: path.join(DEBUG_DIR, `${tag}-create.png`) }).catch(() => {});
+    console.log(`   - 목록에서 못 찾음 (곡 링크 ${links}개, ⋯ ${menus}개, 주소 ${page.url()}) → 곡 페이지에서 시도`);
   }
   await page.goto(SONG_URL(song.id), { waitUntil: 'domcontentloaded' });
   const menu = page.getByRole('menu', { name: menuName }).filter({ visible: true }).first();
-  await menu.waitFor({ state: 'visible', timeout: 20000 });
+  try {
+    await menu.waitFor({ state: 'visible', timeout: 20000 });
+  } catch (e) {
+    fs.writeFileSync(path.join(DEBUG_DIR, `${tag}-song.html`), await page.content());
+    throw new Error(`곡 페이지에서도 ⋯ 를 못 찾음 (주소 ${page.url()})`);
+  }
   await menu.click();
   console.log('   · 곡 페이지에서 ⋯ 열기');
 }
