@@ -14,6 +14,7 @@ fi
 
 mkdir -p "$DIR/logs"
 LOG="$DIR/logs/last-run.log"
+echo "앱 시작: $(date +%H:%M:%S)" > "$LOG"
 
 # Finder 에서 실행하면 터미널의 PATH(node 위치)를 못 받으므로 로그인 셸로 실행
 exec /bin/zsh -lic '
@@ -23,7 +24,7 @@ exec /bin/zsh -lic '
     exit 1
   fi
   {
-    echo "=== $(date) ==="
+    echo "=== $(date) === (셸 준비 끝: $(date +%H:%M:%S))"
     # 설치는 처음이거나 package.json 이 바뀌었을 때만 (매번 하면 느림)
     if [ ! -f node_modules/.installed ] || [ package.json -nt node_modules/.installed ]; then
       npm install --silent --no-audit --no-fund 2>&1 && touch node_modules/.installed
@@ -31,5 +32,5 @@ exec /bin/zsh -lic '
     # 업데이트는 뒤에서 받아둠 → 다음 실행부터 적용 (시작을 늦추지 않음)
     ( git pull -q --ff-only >/dev/null 2>&1 & )
     node export-wav.js --app
-  } >"$1" 2>&1
+  } >>"$1" 2>&1
 ' "$DIR" "$LOG"

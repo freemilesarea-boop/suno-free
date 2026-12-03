@@ -393,6 +393,8 @@ async function chooseOutDir() {
 }
 
 // 지난번에 크롬이 비정상 종료됐다는 표시를 지움 → '복구' 팝업이 안 뜸
+const T0 = Date.now();
+const since = () => `[${((Date.now() - T0) / 1000).toFixed(1)}초]`; // 시작 후 경과 시간 (느린 곳 찾기용)
 let CONTEXT = null; // 오류로 끝날 때도 크롬을 정상 종료하려고 보관
 function markProfileCleanExit() {
   const pref = path.resolve('profile', 'Default', 'Preferences');
@@ -406,6 +408,7 @@ function markProfileCleanExit() {
 (async () => {
   fs.mkdirSync(DEBUG_DIR, { recursive: true });
 
+  console.log(`${since()} 프로그램 시작`);
   markProfileCleanExit();
   // 폴더 고르는 동안 크롬도 같이 띄워서 수노를 미리 불러옴 (기다리는 시간 단축)
   const outDirP = chooseOutDir();
@@ -416,6 +419,7 @@ function markProfileCleanExit() {
     chromiumSandbox: process.env.PW_HEADLESS !== '1', // 크롬 보안 샌드박스 켬 → '--no-sandbox' 경고줄 안 뜸
     viewport: { width: 1440, height: 900 },
   }));
+  console.log(`${since()} 크롬 켜짐`);
   // 프로그램이 중간에 꺼져도 크롬을 정상 종료 (다음 실행 때 '복구' 창 안 뜨게)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.once(sig, () => context.close().finally(() => process.exit(1)));
@@ -424,6 +428,7 @@ function markProfileCleanExit() {
   const loadP = FROM_FILE ? Promise.resolve() : page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
 
   OUT_DIR = await outDirP;
+  console.log(`${since()} 폴더 선택 끝`);
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(LAST_DIR_FILE, OUT_DIR);
   console.log(`저장 폴더: ${OUT_DIR}`);
@@ -433,16 +438,18 @@ function markProfileCleanExit() {
     songs = readSongsFile();
   } else {
     await loadP;
+    console.log(`${since()} 수노 페이지 열림 (목록 기다리는 중)`);
     // 수노 곡 목록이 실제로 뜰 때까지 기다림 (로딩 중에 [시작]을 누르는 일 방지)
-    // 수노가 로딩(빙글빙글)에서 멈추면 20초마다 새로고침 (최대 4번)
+    // 수노가 로딩(빙글빙글)에서 멈추면 12초마다 새로고침 (최대 4번)
     for (let attempt = 1; attempt <= 5; attempt++) {
-      console.log(attempt === 1 ? '수노 불러오는 중...' : `수노가 안 떠서 새로고침 (${attempt - 1}번째)`);
+      console.log(`${since()} ` + (attempt === 1 ? '수노 불러오는 중...' : `수노가 안 떠서 새로고침 (${attempt - 1}번째)`));
       const ok = await page
         .locator('a[href*="/song/"]')
         .first()
-        .waitFor({ state: 'attached', timeout: 20000 })
+        .waitFor({ state: 'attached', timeout: 12000 })
         .then(() => true)
         .catch(() => false);
+      if (ok) console.log(`${since()} 곡 목록 뜸`);
       if (ok || attempt === 5) break;
       await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
     }
