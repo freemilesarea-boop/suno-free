@@ -134,14 +134,24 @@ const MENU_BTN = 'button[aria-label^="More options"], [role=button][aria-label^=
 
 async function openSongMenu(page, song) {
   const tag = song.id.slice(0, 8);
-  if (!page.url().startsWith(CREATE_URL)) await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
+  if (!page.url().startsWith(CREATE_URL)) {
+    // 페이지를 통째로 새로 불러오지 않고, 왼쪽 메뉴의 Create 를 눌러 바로 이동 (훨씬 빠름)
+    const createPath = new URL(CREATE_URL).pathname;
+    const nav = page.locator(`a[href="${createPath}"]`).filter({ visible: true }).first();
+    const moved = await nav
+      .click({ timeout: 3000 })
+      .then(() => page.waitForURL((u) => u.pathname.startsWith(createPath), { timeout: 5000 }))
+      .then(() => true)
+      .catch(() => false);
+    if (!moved) await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
+  }
   await uncheckAll(page);
   const link = page.locator(`a[href*="${song.id}"]`).first();
   try {
     await link.waitFor({ state: 'attached', timeout: 20000 });
     await link.scrollIntoViewIfNeeded();
     await link.hover(); // ⋯ 버튼이 마우스를 올려야 생기는 경우 대비
-    await sleep(500);
+    await sleep(200);
     const row = page
       .locator('div')
       .filter({ has: page.locator(`a[href*="${song.id}"]`) })
@@ -180,7 +190,7 @@ async function processSong(startPage, song) {
   let lastClick = null;
   try {
     await openSongMenu(page, song);
-    await sleep(1000);
+    await sleep(300);
     for (const [i, step] of steps.entries()) {
       const what = step.name || step.text || step.selector || step.ms || '';
       const label = `단계 ${i + 1}/${steps.length} (${step.action} ${what})`;
@@ -226,10 +236,10 @@ async function processSong(startPage, song) {
           await page.keyboard.press('Escape');
           await page.keyboard.press('Escape');
           await page.mouse.move(5, 5); // 하위 메뉴가 마우스에 걸려 열리지 않게
-          await sleep(3000);
+          await sleep(1500);
           for (const ps of prevSteps) {
             await locate(page, ps).click({ timeout: 10000 }).catch(() => {});
-            await sleep(1000);
+            await sleep(600);
           }
         }
         console.log(`   · ${label}`);
@@ -245,7 +255,7 @@ async function processSong(startPage, song) {
             await target.waitFor({ state: 'visible', timeout: step.findTimeoutMs || 15000 });
             break;
           } catch (err) {
-            if (!step.retryPrev || tryNo >= 3 || !lastClick) throw err;
+            if (!step.retryPrev || tryNo >= (step.retryMax ?? 6) || !lastClick) throw err;
             console.log(`   ↻ ${label}: 안 보여서 앞 버튼(${lastClick.name || lastClick.text})을 다시 누름`);
             await locate(page, lastClick).click({ timeout: 10000 }).catch(() => {});
             await sleep(2000);
@@ -274,7 +284,7 @@ async function processSong(startPage, song) {
       } else if (step.action === 'click') {
         await target.click();
         lastClick = step;
-        await sleep(step.afterMs ?? 1000);
+        await sleep(step.afterMs ?? 400);
       } else if (step.action === 'popup') {
         const [popup] = await Promise.all([
           page.context().waitForEvent('page', { timeout: 30000 }),
@@ -283,7 +293,7 @@ async function processSong(startPage, song) {
         await popup.waitForLoadState('domcontentloaded');
         opened.push(popup);
         page = popup;
-        await sleep(step.afterMs ?? 3000);
+        await sleep(step.afterMs ?? 800);
       } else if (step.action === 'download') {
         // 눌렀는데 다운로드가 안 시작되면 8초마다 다시 누름 (버튼이 아직 준비 중이었던 경우)
         const limit = step.timeoutMs || 300000;
