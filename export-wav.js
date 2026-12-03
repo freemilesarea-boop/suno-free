@@ -439,17 +439,17 @@ function markProfileCleanExit() {
     await loadP;
     console.log(`${since()} 수노 페이지 열림 (목록 기다리는 중)`);
     // 수노 곡 목록이 실제로 뜰 때까지 기다림 (로딩 중에 [시작]을 누르는 일 방지)
-    // 수노가 로딩(빙글빙글)에서 멈추면 12초마다 새로고침 (최대 4번)
-    for (let attempt = 1; attempt <= 5; attempt++) {
+    // 수노가 로딩(빙글빙글)에서 1분 넘게 멈춰 있을 때만 새로고침 (최대 2번) — 너무 자주 하면 다 뜨기 전에 끊김
+    for (let attempt = 1; attempt <= 3; attempt++) {
       console.log(`${since()} ` + (attempt === 1 ? '수노 불러오는 중...' : `수노가 안 떠서 새로고침 (${attempt - 1}번째)`));
       const ok = await page
         .locator('a[href*="/song/"]')
         .first()
-        .waitFor({ state: 'attached', timeout: 12000 })
+        .waitFor({ state: 'attached', timeout: 60000 })
         .then(() => true)
         .catch(() => false);
       if (ok) console.log(`${since()} 곡 목록 뜸`);
-      if (ok || attempt === 5) break;
+      if (ok || attempt === 3) break;
       await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
     }
     console.log('\n크롬 창에서 받을 곡들을 체크하세요.');
