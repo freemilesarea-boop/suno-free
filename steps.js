@@ -11,6 +11,7 @@
 //   wait     : ms 만큼 대기
 // exact: true  = 글자가 정확히 같을 때만
 // optional: true = 없으면 건너뜀
+// retryPrev: true = 못 찾으면 바로 앞 클릭을 다시 눌러봄 (최대 3번)
 // ifPrevious: true = 바로 앞 단계를 건너뛰었으면 이것도 건너뜀
 // findTimeoutMs = 버튼이 나타날 때까지 기다리는 최대 시간 (기본 15초)
 
@@ -20,9 +21,10 @@ module.exports = [
   { action: 'click', text: /Open in Studio/i, afterMs: 5000 }, // 'Open in Studio' 옆에 다른 글자가 붙어 있어도 찾음
 
   // 2) 스튜디오: 싱글트랙 → 익스포트 → 전체 곡
-  { action: 'click', role: 'button', name: /^Single-track/, findTimeoutMs: 60000 },
-  { action: 'click', role: 'button', name: 'Export menu', exact: true },
-  { action: 'click', role: 'button', name: 'Full Song', exact: true },
+  { action: 'click', role: 'button', name: /^Single-track/, findTimeoutMs: 60000, afterMs: 5000 },
+  { action: 'click', role: 'button', name: 'Export menu', exact: true, afterMs: 2000 },
+  // 메뉴가 안 열렸으면 Export menu 를 최대 3번 다시 누름
+  { action: 'click', role: 'button', name: 'Full Song', exact: true, findTimeoutMs: 8000, retryPrev: true },
 
   // 3) 내보내기가 끝나면 뜨는 "Go to Song" → 새 탭으로 열림 (렌더링 최대 5분 대기)
   { action: 'popup', role: 'link', name: 'Go to Song', exact: true, findTimeoutMs: 5 * 60 * 1000 },

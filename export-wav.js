@@ -146,6 +146,7 @@ async function processSong(startPage, song) {
   let page = startPage;
   const opened = [];
   let prevSkipped = false;
+  let lastClick = null;
   try {
     await openSongMenu(page, song);
     await sleep(1000);
@@ -166,7 +167,18 @@ async function processSong(startPage, song) {
 
       const target = locate(page, step);
       try {
-        await target.waitFor({ state: 'visible', timeout: step.findTimeoutMs || 15000 });
+        // retryPrev: 못 찾으면 바로 앞 클릭을 다시 눌러봄 (메뉴가 안 열렸을 때)
+        for (let tryNo = 0; ; tryNo++) {
+          try {
+            await target.waitFor({ state: 'visible', timeout: step.findTimeoutMs || 15000 });
+            break;
+          } catch (err) {
+            if (!step.retryPrev || tryNo >= 3 || !lastClick) throw err;
+            console.log(`   ↻ ${label}: 안 보여서 앞 버튼(${lastClick.name || lastClick.text})을 다시 누름`);
+            await locate(page, lastClick).click({ timeout: 10000 }).catch(() => {});
+            await sleep(2000);
+          }
+        }
       } catch (e) {
         if (step.optional) {
           console.log(`   - ${label}: 없음, 건너뜀`);
@@ -182,6 +194,7 @@ async function processSong(startPage, song) {
         await sleep(step.afterMs ?? 800);
       } else if (step.action === 'click') {
         await target.click();
+        lastClick = step;
         await sleep(step.afterMs ?? 1000);
       } else if (step.action === 'popup') {
         const [popup] = await Promise.all([
