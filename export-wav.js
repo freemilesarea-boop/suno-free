@@ -80,7 +80,9 @@ function readSongsFile() {
     .map((l) => ({ id: (l.match(UUID) || [l])[0], title: '' }));
 }
 
-// Create 화면에서 체크된 곡들의 id/제목을 읽음
+// Create 화면에서 체크된 곡들의 id/제목을 읽음.
+// 체크박스와 "화면에서 같은 줄(세로 위치가 가장 가까운)"에 있는 곡 링크를 그 곡으로 봄.
+// (HTML 구조를 타고 올라가는 방식은 구조가 다르면 맨 위 곡을 잘못 집어서 바꿈)
 async function readCheckedSongs(page) {
   return page.evaluate((uuidSrc) => {
     const uuid = new RegExp(uuidSrc, 'i');
@@ -88,26 +90,39 @@ async function readCheckedSongs(page) {
       b.checked === true ||
       b.getAttribute('aria-checked') === 'true' ||
       b.getAttribute('data-state') === 'checked';
+    const visibleRect = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    };
+    const links = [...document.querySelectorAll('a[href*="/song/"]')]
+      .filter((a) => uuid.test(a.href))
+      .map((a) => ({ a, id: a.href.match(uuid)[0], r: visibleRect(a) }))
+      .filter((l) => l.r);
     const boxes = [...document.querySelectorAll('input[type=checkbox], [role=checkbox], [data-state=checked]')].filter(
       isChecked,
     );
     const out = [];
     const seen = new Set();
     for (const box of boxes) {
-      // 체크박스에서 위로 올라가며 곡 링크(/song/<id>)가 들어있는 줄을 찾음
+      // 숨은 input 이면 화면에 보이는 감싼 요소 기준
       let el = box;
-      let link = null;
-      for (let i = 0; i < 12 && el && !link; i++) {
-        el = el.parentElement;
-        link = el && [...el.querySelectorAll('a[href*="/song/"]')].find((a) => uuid.test(a.href));
+      let br = visibleRect(el);
+      for (let k = 0; !br && k < 4 && el.parentElement; k++) br = visibleRect((el = el.parentElement));
+      if (!br) continue;
+      const cy = br.top + br.height / 2;
+      let best = null;
+      for (const l of links) {
+        if (l.r.left < br.left) continue; // 곡 제목은 체크박스 오른쪽에 있음
+        const d = Math.abs(l.r.top + l.r.height / 2 - cy);
+        if (!best || d < best.d) best = { ...l, d };
       }
-      if (!link) continue;
-      const id = link.href.match(uuid)[0];
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const titleLink = [...el.querySelectorAll(`a[href*="${id}"]`)].find((a) => a.textContent.trim());
-      out.push({ id, title: (titleLink ? titleLink.textContent : '').trim() });
+      if (!best || best.d > 80) continue; // 같은 줄에 곡이 없으면 무시
+      if (seen.has(best.id)) continue;
+      seen.add(best.id);
+      const titled = links.find((l) => l.id === best.id && l.a.textContent.trim());
+      out.push({ id: best.id, title: (titled ? titled.a.textContent : '').trim() });
     }
+    // 화면 위→아래 순서로
     return out;
   }, UUID.source);
 }
@@ -156,6 +171,45 @@ function locate(page, step) {
     .first();
 }
 
+// 수노 목록은 화면에 보이는 부분만 불러옴 → 곡이 아래로 밀려 있으면 스크롤하면서 찾음
+// (스튜디오로 내보낸 곡이 맨 위에 계속 쌓여서 원래 곡은 점점 아래로 내려감)
+async function scrollListUntil(page, link) {
+  const found = () => link.count().then((n) => n > 0).catch(() => false);
+  if (await link.waitFor({ state: 'attached', timeout: 5000 }).then(() => true).catch(() => false)) return true;
+  // 곡 목록 링크가 하나라도 뜰 때까지 (페이지가 아직 그리는 중일 수 있음)
+  await page.locator('a[href*="/song/"]').first().waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
+  let stuck = 0;
+  for (let i = 0; i < 80; i++) {
+    const moved = await page
+      .evaluate((toTop) => {
+        // 곡 링크를 감싸고 있는 스크롤 영역 찾기
+        const any = document.querySelector('a[href*="/song/"]');
+        let el = any && any.parentElement;
+        while (el && !(el.scrollHeight > el.clientHeight + 10 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)))
+          el = el.parentElement;
+        el = el || document.scrollingElement;
+        if (toTop) {
+          el.scrollTop = 0;
+          return true;
+        }
+        const before = el.scrollTop;
+        el.scrollTop += Math.max(200, el.clientHeight * 0.8);
+        return el.scrollTop !== before;
+      }, i === 0)
+      .catch(() => false);
+    await sleep(500);
+    if (await found()) {
+      if (i > 0) console.log(`   · 목록을 내려서 찾음 (${i}번 스크롤)`);
+      return true;
+    }
+    // 끝까지 내려왔으면 새 곡이 더 불러와질 시간을 조금 줌
+    stuck = moved ? 0 : stuck + 1;
+    if (stuck >= 3) return false;
+    if (!moved) await sleep(1000);
+  }
+  return false;
+}
+
 // 곡의 ⋯ 메뉴 열기: Create 화면 목록에서 그 곡 줄의 ⋯ 를 누름.
 // 목록에서 못 찾으면 곡 페이지로 가서 ⋯ 를 누름.
 // ⋯ 버튼: aria-label 이 "More options..." 인 버튼, 또는 메뉴를 여는 버튼
@@ -177,7 +231,8 @@ async function openSongMenu(page, song) {
   await uncheckAll(page);
   const link = page.locator(`a[href*="${song.id}"]`).first();
   try {
-    await link.waitFor({ state: 'attached', timeout: 20000 });
+    if (!(await scrollListUntil(page, link))) throw new Error('목록을 끝까지 내려도 없음');
+    await uncheckAll(page); // 스크롤하면서 새로 그려진 줄에 체크가 남아 있을 수 있음
     await link.scrollIntoViewIfNeeded();
     await link.hover(); // ⋯ 버튼이 마우스를 올려야 생기는 경우 대비
     await sleep(200);
