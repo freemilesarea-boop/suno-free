@@ -1,0 +1,31 @@
+#!/bin/bash
+# 수노 WAV 다운로더 — 더블클릭으로 실행되는 런처
+# 앱이 들어있는 suno-free 폴더를 찾고 (앱을 다른 곳으로 옮겼으면 ~/suno-free 사용),
+# 최신 코드 받기 → 필요한 것 설치 → 다운로더 실행. 기록은 logs/last-run.log
+
+APP_PATH="$(cd "$(dirname "$0")/../.." && pwd)"
+DIR="$(dirname "$APP_PATH")"
+[ -f "$DIR/export-wav.js" ] || DIR="$HOME/suno-free"
+
+if [ ! -f "$DIR/export-wav.js" ]; then
+  osascript -e 'display dialog "suno-free 폴더를 찾지 못했어요.\n앱을 suno-free 폴더 안에 두고 실행하세요." with title "수노 WAV 다운로더" buttons {"확인"} with icon stop'
+  exit 1
+fi
+
+mkdir -p "$DIR/logs"
+LOG="$DIR/logs/last-run.log"
+
+# Finder 에서 실행하면 터미널의 PATH(node 위치)를 못 받으므로 로그인 셸로 실행
+exec /bin/zsh -lic '
+  cd "$0" || exit 1
+  if ! command -v node >/dev/null 2>&1; then
+    osascript -e "display dialog \"Node.js 를 찾지 못했어요. nodejs.org 에서 LTS 버전을 설치한 뒤 다시 실행하세요.\" with title \"수노 WAV 다운로더\" buttons {\"확인\"} with icon stop"
+    exit 1
+  fi
+  {
+    echo "=== $(date) ==="
+    git pull -q --ff-only 2>&1 || echo "(업데이트 확인 실패 — 지금 버전으로 계속)"
+    npm install --silent --no-audit --no-fund 2>&1
+    node export-wav.js --app
+  } >"$1" 2>&1
+' "$DIR" "$LOG"

@@ -16,6 +16,7 @@ const { chromium } = require('playwright');
 const steps = require('./steps');
 
 const DEBUG = process.argv.includes('--debug');
+const APP = process.argv.includes('--app'); // 앱(더블클릭)으로 실행: 터미널 대신 맥 알림창으로 안내
 const FROM_FILE = process.argv.includes('--file');
 const CREATE_URL = process.env.SUNO_CREATE_URL || 'https://suno.com/create';
 const SONG_URL = (id) => `${process.env.SUNO_SONG_BASE || 'https://suno.com/song/'}${id}`;
@@ -39,6 +40,30 @@ const waitEnter = (msg) =>
       resolve();
     });
   });
+
+// ── 맥 알림창 (앱 모드용) ─────────────────────────────
+const osa = (script) => execFileSync('osascript', ['-e', script], { encoding: 'utf8' }).trim();
+const q = (t) => JSON.stringify(String(t));
+// 버튼을 누르면 그 버튼 이름, 취소하면 null
+function macDialog(text, buttons = ['확인'], { cancel, icon = 'note' } = {}) {
+  const btns = '{' + buttons.map(q).join(', ') + '}';
+  const def = q(buttons[buttons.length - 1]);
+  const cancelPart = cancel ? ` cancel button ${q(cancel)}` : '';
+  try {
+    const out = osa(
+      `display dialog ${q(text)} with title "수노 WAV 다운로더" buttons ${btns} default button ${def}${cancelPart} with icon ${icon}`,
+    );
+    return out.replace(/^button returned:/, '');
+  } catch (e) {
+    return null;
+  }
+}
+function notify(text) {
+  if (process.platform !== 'darwin') return;
+  try {
+    osa(`display notification ${q(text)} with title "수노 WAV 다운로더"`);
+  } catch (e) {}
+}
 
 function readSongsFile() {
   if (!fs.existsSync('songs.txt')) {
@@ -386,13 +411,32 @@ function chooseOutDir() {
   } else {
     await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
     console.log('\n크롬 창에서 받을 곡들을 체크하세요.');
-    await waitEnter('다 체크했으면 이 터미널을 클릭하고 Enter 를 누르세요 ▶ ');
-    songs = await readCheckedSongs(page);
-    if (!songs.length) {
+    for (;;) {
+      if (APP) {
+        const r = macDialog(
+          '크롬 창에서 받을 곡들을 체크한 뒤 [시작]을 누르세요.\n\n(로그인이 안 돼 있으면 먼저 크롬에서 수노에 로그인하세요)',
+          ['취소', '시작'],
+          { cancel: '취소' },
+        );
+        if (r !== '시작') {
+          await context.close();
+          return;
+        }
+      } else {
+        await waitEnter('다 체크했으면 이 터미널을 클릭하고 Enter 를 누르세요 ▶ ');
+      }
+      songs = await readCheckedSongs(page);
+      if (songs.length) break;
       fs.writeFileSync(path.join(DEBUG_DIR, 'create-page.html'), await page.content());
-      console.log('체크된 곡을 찾지 못했습니다. debug/create-page.html 을 Claude 에게 보내주세요.');
-      await context.close();
-      return;
+      console.log('체크된 곡을 찾지 못했습니다.');
+      if (!APP) {
+        console.log('debug/create-page.html 을 Claude 에게 보내주세요.');
+        await context.close();
+        return;
+      }
+      macDialog('체크된 곡을 찾지 못했어요.\nCreate 화면에서 곡 왼쪽 체크박스를 체크한 뒤 다시 [시작]을 눌러주세요.', ['확인'], {
+        icon: 'caution',
+      });
     }
     await uncheckAll(page); // 목록은 기억해뒀으니 체크는 풀고 한 곡씩 진행
     console.log('\n체크된 곡 (체크는 풀고 한 곡씩 진행):');
@@ -403,8 +447,11 @@ function chooseOutDir() {
   const todo = songs.filter((s) => !done[s.id]);
   console.log(`\n전체 ${songs.length}곡 / 이미 받음 ${songs.length - todo.length}곡 / 이번에 받을 곡 ${todo.length}곡`);
 
+  if (APP) notify(`${todo.length}곡 다운로드 시작 (이미 받은 ${songs.length - todo.length}곡은 건너뜀)`);
+
   let ok = 0;
   let fail = 0;
+  const failed = [];
   for (const [n, song] of todo.entries()) {
     console.log(`\n[${n + 1}/${todo.length}] ${song.title || song.id}`);
     try {
@@ -415,6 +462,7 @@ function chooseOutDir() {
       console.log(`   ✔ 저장: ${file}`);
     } catch (e) {
       fail++;
+      failed.push(song.title || song.id);
       console.log(`   ✘ 실패: ${e.message}`);
     }
     if (n < todo.length - 1) await sleep(MIN_GAP_MS + Math.random() * (MAX_GAP_MS - MIN_GAP_MS));
@@ -422,4 +470,13 @@ function chooseOutDir() {
 
   console.log(`\n완료: 성공 ${ok} / 실패 ${fail}  → 파일 위치: ${OUT_DIR}`);
   await context.close();
-})();
+  if (APP) {
+    let msg = `완료!\n\n성공 ${ok}곡 / 실패 ${fail}곡\n저장 폴더: ${OUT_DIR}`;
+    if (failed.length) msg += `\n\n실패한 곡 (다시 실행하면 이 곡들만 다시 시도):\n- ${failed.join('\n- ')}`;
+    if (macDialog(msg, ['닫기', '폴더 열기']) === '폴더 열기') execFileSync('open', [OUT_DIR]);
+  }
+})().catch((e) => {
+  console.error(e);
+  if (APP) macDialog(`오류로 멈췄어요:\n${e.message}\n\n자세한 내용: logs/last-run.log`, ['확인'], { icon: 'stop' });
+  process.exit(1);
+});
