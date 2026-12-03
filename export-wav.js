@@ -83,6 +83,36 @@ async function readCheckedSongs(page) {
   }, UUID.source);
 }
 
+// 체크된 곡 체크박스를 전부 풂 (여러 곡이 체크돼 있으면 ⋯ 가 '여러 곡용 메뉴'로 바뀌기 때문)
+async function uncheckAll(page) {
+  for (let i = 0; i < 3; i++) {
+    const n = await page.evaluate((uuidSrc) => {
+      const uuid = new RegExp(uuidSrc, 'i');
+      const isChecked = (b) =>
+        b.checked === true ||
+        b.getAttribute('aria-checked') === 'true' ||
+        b.getAttribute('data-state') === 'checked';
+      let clicked = 0;
+      for (const box of document.querySelectorAll('input[type=checkbox], [role=checkbox], [data-state=checked]')) {
+        if (!isChecked(box)) continue;
+        // 곡 줄 안에 있는 체크박스만
+        let el = box;
+        let inSongRow = false;
+        for (let k = 0; k < 12 && el && !inSongRow; k++) {
+          el = el.parentElement;
+          inSongRow = !!(el && [...el.querySelectorAll('a[href*="/song/"]')].some((a) => uuid.test(a.href)));
+        }
+        if (!inSongRow) continue;
+        box.click();
+        clicked++;
+      }
+      return clicked;
+    }, UUID.source);
+    if (!n) return;
+    await sleep(500);
+  }
+}
+
 function locate(page, step) {
   const visible = (l) => l.filter({ visible: true }).first(); // 숨은 같은 이름 요소는 무시
   if (step.selector) return visible(page.locator(step.selector));
@@ -105,6 +135,7 @@ const MENU_BTN = 'button[aria-label^="More options"], [role=button][aria-label^=
 async function openSongMenu(page, song) {
   const tag = song.id.slice(0, 8);
   if (!page.url().startsWith(CREATE_URL)) await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
+  await uncheckAll(page);
   const link = page.locator(`a[href*="${song.id}"]`).first();
   try {
     await link.waitFor({ state: 'attached', timeout: 20000 });
@@ -316,7 +347,8 @@ async function processSong(startPage, song) {
       await context.close();
       return;
     }
-    console.log('\n체크된 곡:');
+    await uncheckAll(page); // 목록은 기억해뒀으니 체크는 풀고 한 곡씩 진행
+    console.log('\n체크된 곡 (체크는 풀고 한 곡씩 진행):');
     songs.forEach((s, i) => console.log(`  ${i + 1}. ${s.title || s.id}`));
   }
 
