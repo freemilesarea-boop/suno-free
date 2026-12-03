@@ -1,7 +1,7 @@
 #!/bin/bash
 # 수노 WAV 다운로더 — 더블클릭으로 실행되는 런처
 # 앱이 들어있는 suno-free 폴더를 찾고 (앱을 다른 곳으로 옮겼으면 ~/suno-free 사용),
-# 최신 코드 받기 → 필요한 것 설치 → 다운로더 실행. 기록은 logs/last-run.log
+# 필요하면 설치 → 다운로더 실행 (최신 코드는 뒤에서 받아서 다음 실행부터 적용). 기록은 logs/last-run.log
 
 APP_PATH="$(cd "$(dirname "$0")/../.." && pwd)"
 DIR="$(dirname "$APP_PATH")"
@@ -24,8 +24,12 @@ exec /bin/zsh -lic '
   fi
   {
     echo "=== $(date) ==="
-    git pull -q --ff-only 2>&1 || echo "(업데이트 확인 실패 — 지금 버전으로 계속)"
-    npm install --silent --no-audit --no-fund 2>&1
+    # 설치는 처음이거나 package.json 이 바뀌었을 때만 (매번 하면 느림)
+    if [ ! -f node_modules/.installed ] || [ package.json -nt node_modules/.installed ]; then
+      npm install --silent --no-audit --no-fund 2>&1 && touch node_modules/.installed
+    fi
+    # 업데이트는 뒤에서 받아둠 → 다음 실행부터 적용 (시작을 늦추지 않음)
+    ( git pull -q --ff-only >/dev/null 2>&1 & )
     node export-wav.js --app
   } >"$1" 2>&1
 ' "$DIR" "$LOG"

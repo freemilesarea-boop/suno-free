@@ -11,7 +11,9 @@
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { execFileSync } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
 const { chromium } = require('playwright');
 const steps = require('./steps');
 
@@ -42,15 +44,17 @@ const waitEnter = (msg) =>
   });
 
 // ── 맥 알림창 (앱 모드용) ─────────────────────────────
-const osa = (script) => execFileSync('osascript', ['-e', script], { encoding: 'utf8' }).trim();
+// 주의: 반드시 비동기로 — 동기(execFileSync)로 띄우면 창이 떠 있는 동안 프로그램 전체가 멈춰서
+// 크롬이 수노 페이지를 끝까지 못 불러옴
+const osa = async (script) => (await execFileAsync('osascript', ['-e', script], { encoding: 'utf8' })).stdout.trim();
 const q = (t) => JSON.stringify(String(t));
 // 버튼을 누르면 그 버튼 이름, 취소하면 null
-function macDialog(text, buttons = ['확인'], { cancel, icon = 'note' } = {}) {
+async function macDialog(text, buttons = ['확인'], { cancel, icon = 'note' } = {}) {
   const btns = '{' + buttons.map(q).join(', ') + '}';
   const def = q(buttons[buttons.length - 1]);
   const cancelPart = cancel ? ` cancel button ${q(cancel)}` : '';
   try {
-    const out = osa(
+    const out = await osa(
       `display dialog ${q(text)} with title "수노 WAV 다운로더" buttons ${btns} default button ${def}${cancelPart} with icon ${icon}`,
     );
     return out.replace(/^button returned:/, '');
@@ -60,9 +64,7 @@ function macDialog(text, buttons = ['확인'], { cancel, icon = 'note' } = {}) {
 }
 function notify(text) {
   if (process.platform !== 'darwin') return;
-  try {
-    osa(`display notification ${q(text)} with title "수노 WAV 다운로더"`);
-  } catch (e) {}
+  osa(`display notification ${q(text)} with title "수노 WAV 다운로더"`).catch(() => {});
 }
 
 function readSongsFile() {
@@ -373,7 +375,7 @@ async function processSong(startPage, song) {
 
 // 저장할 폴더 고르기: --out <폴더> 가 있으면 그걸 쓰고, 맥이면 폴더 선택 창을 띄움.
 // 창에서 취소하면 지난번 폴더(없으면 ~/suno-free/downloads) 사용.
-function chooseOutDir() {
+async function chooseOutDir() {
   const outArg = process.argv.indexOf('--out');
   if (outArg !== -1 && process.argv[outArg + 1]) return path.resolve(process.argv[outArg + 1]);
   let last = fs.existsSync(LAST_DIR_FILE) ? fs.readFileSync(LAST_DIR_FILE, 'utf8').trim() : '';
@@ -382,7 +384,7 @@ function chooseOutDir() {
   fs.mkdirSync(last, { recursive: true });
   const script = `POSIX path of (choose folder with prompt "WAV 파일을 저장할 폴더를 고르세요" default location (POSIX file ${JSON.stringify(last)}))`;
   try {
-    const picked = execFileSync('osascript', ['-e', script], { encoding: 'utf8' }).trim();
+    const picked = await osa(script);
     if (picked) return picked.replace(/\/$/, '');
   } catch (e) {
     console.log('폴더 선택을 취소해서 지난번 폴더를 씁니다.');
@@ -391,12 +393,10 @@ function chooseOutDir() {
 }
 
 (async () => {
-  OUT_DIR = chooseOutDir();
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-  fs.writeFileSync(LAST_DIR_FILE, OUT_DIR);
-  console.log(`저장 폴더: ${OUT_DIR}`);
   fs.mkdirSync(DEBUG_DIR, { recursive: true });
 
+  // 폴더 고르는 동안 크롬도 같이 띄워서 수노를 미리 불러옴 (기다리는 시간 단축)
+  const outDirP = chooseOutDir();
   const context = await chromium.launchPersistentContext('./profile', {
     channel: process.env.PW_CHANNEL ?? 'chrome', // 테스트용: PW_CHANNEL= 로 내장 크로미움
     headless: process.env.PW_HEADLESS === '1',
@@ -404,16 +404,22 @@ function chooseOutDir() {
     viewport: { width: 1440, height: 900 },
   });
   const page = context.pages()[0] || (await context.newPage());
+  const loadP = FROM_FILE ? Promise.resolve() : page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
+
+  OUT_DIR = await outDirP;
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.writeFileSync(LAST_DIR_FILE, OUT_DIR);
+  console.log(`저장 폴더: ${OUT_DIR}`);
 
   let songs;
   if (FROM_FILE) {
     songs = readSongsFile();
   } else {
-    await page.goto(CREATE_URL, { waitUntil: 'domcontentloaded' });
+    await loadP;
     console.log('\n크롬 창에서 받을 곡들을 체크하세요.');
     for (;;) {
       if (APP) {
-        const r = macDialog(
+        const r = await macDialog(
           '크롬 창에서 받을 곡들을 체크한 뒤 [시작]을 누르세요.\n\n(로그인이 안 돼 있으면 먼저 크롬에서 수노에 로그인하세요)',
           ['취소', '시작'],
           { cancel: '취소' },
@@ -434,7 +440,7 @@ function chooseOutDir() {
         await context.close();
         return;
       }
-      macDialog('체크된 곡을 찾지 못했어요.\nCreate 화면에서 곡 왼쪽 체크박스를 체크한 뒤 다시 [시작]을 눌러주세요.', ['확인'], {
+      await macDialog('체크된 곡을 찾지 못했어요.\nCreate 화면에서 곡 왼쪽 체크박스를 체크한 뒤 다시 [시작]을 눌러주세요.', ['확인'], {
         icon: 'caution',
       });
     }
@@ -473,10 +479,10 @@ function chooseOutDir() {
   if (APP) {
     let msg = `완료!\n\n성공 ${ok}곡 / 실패 ${fail}곡\n저장 폴더: ${OUT_DIR}`;
     if (failed.length) msg += `\n\n실패한 곡 (다시 실행하면 이 곡들만 다시 시도):\n- ${failed.join('\n- ')}`;
-    if (macDialog(msg, ['닫기', '폴더 열기']) === '폴더 열기') execFileSync('open', [OUT_DIR]);
+    if ((await macDialog(msg, ['닫기', '폴더 열기'])) === '폴더 열기') execFileSync('open', [OUT_DIR]);
   }
-})().catch((e) => {
+})().catch(async (e) => {
   console.error(e);
-  if (APP) macDialog(`오류로 멈췄어요:\n${e.message}\n\n자세한 내용: logs/last-run.log`, ['확인'], { icon: 'stop' });
+  if (APP) await macDialog(`오류로 멈췄어요:\n${e.message}\n\n자세한 내용: logs/last-run.log`, ['확인'], { icon: 'stop' });
   process.exit(1);
 });
