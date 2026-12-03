@@ -193,9 +193,9 @@ async function processSong(startPage, song) {
         const until = Date.now() + (step.findTimeoutMs || 15000);
         while (!(await target.isEnabled().catch(() => false))) {
           if (Date.now() > until) throw new Error(`${label}: 버튼이 끝내 눌릴 수 있는 상태가 안 됨`);
-          await sleep(1000);
+          await sleep(300);
         }
-        await sleep(step.afterMs ?? 1000);
+        await sleep(step.afterMs ?? 300);
       } else if (step.action === 'hover') {
         await target.hover();
         await sleep(step.afterMs ?? 800);
@@ -213,10 +213,22 @@ async function processSong(startPage, song) {
         page = popup;
         await sleep(step.afterMs ?? 3000);
       } else if (step.action === 'download') {
-        const [download] = await Promise.all([
-          page.waitForEvent('download', { timeout: step.timeoutMs || 300000 }),
-          target.click(),
-        ]);
+        // 눌렀는데 다운로드가 안 시작되면 8초마다 다시 누름 (버튼이 아직 준비 중이었던 경우)
+        const limit = step.timeoutMs || 300000;
+        let download = null;
+        const dl = page.waitForEvent('download', { timeout: limit });
+        dl.then((d) => (download = d)).catch(() => {});
+        await target.click();
+        const until = Date.now() + limit;
+        while (!download) {
+          await Promise.race([dl.catch(() => {}), sleep(step.retryEveryMs || 8000)]);
+          if (download) break;
+          if (Date.now() > until) throw new Error(`${label}: 다운로드가 시작되지 않음`);
+          if (await target.isEnabled().catch(() => false)) {
+            console.log('   ↻ 다운로드가 안 시작돼서 Download 를 다시 누름');
+            await target.click({ timeout: 5000 }).catch(() => {});
+          }
+        }
         const pageTitle = (await page.title()).replace(/\s*[|-]\s*Suno.*$/i, '');
         const title = safeName(song.title || pageTitle) || 'suno';
         const ext = path.extname(download.suggestedFilename()) || '.wav';
