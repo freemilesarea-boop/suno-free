@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 ( git pull -q --ff-only >/dev/null 2>&1 & )
 if [ ! -f node_modules/.installed ] || [ package.json -nt node_modules/.installed ]; then
-  npm install --silent --no-audit --no-fund && touch node_modules/.installed
+  npm install --omit=dev --silent --no-audit --no-fund && touch node_modules/.installed
 fi
 mkdir -p logs
 echo "수노 WAV 다운로더 실행 중... (이 창은 진행 상황 표시용 — 닫으면 멈춤)"

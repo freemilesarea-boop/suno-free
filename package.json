@@ -1,16 +1,61 @@
 {
-  "name": "suno-free",
+  "name": "suno-wav-downloader",
+  "productName": "수노 WAV 다운로더",
   "version": "1.0.0",
   "private": true,
   "description": "수노 스튜디오(싱글트랙 → 익스포트 → WAV) 다운로드를 자동 클릭으로 반복",
+  "author": "suno-free",
+  "main": "app/main.js",
   "scripts": {
+    "app": "electron .",
     "start": "node export-wav.js",
     "export": "node export-wav.js",
     "login": "node login.js",
     "debug": "node export-wav.js --debug",
-    "record": "playwright codegen --channel=chrome --user-data-dir=./profile https://suno.com"
+    "record": "playwright codegen --channel=chrome --user-data-dir=./profile https://suno.com",
+    "dist": "electron-builder --publish never"
   },
   "dependencies": {
+    "playwright-core": "^1.51.0"
+  },
+  "devDependencies": {
+    "electron": "^36.0.0",
+    "electron-builder": "^25.1.8",
     "playwright": "^1.51.0"
+  },
+  "build": {
+    "appId": "io.github.suno-free.wav-downloader",
+    "productName": "수노 WAV 다운로더",
+    "artifactName": "SunoWAV-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "app/**",
+      "lib/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/playwright-core/**"
+    ],
+    "afterPack": "build/after-pack.js",
+    "mac": {
+      "category": "public.app-category.music",
+      "identity": null,
+      "target": [
+        { "target": "dmg", "arch": ["arm64", "x64"] }
+      ]
+    },
+    "dmg": {
+      "title": "수노 WAV 다운로더"
+    },
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "수노 WAV 다운로더"
+    }
   }
 }

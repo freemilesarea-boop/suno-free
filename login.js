@@ -1,6 +1,6 @@
 // 한 번만 실행: 크롬 창이 뜨면 수노에 로그인하고, 로그인이 끝나면 창을 닫으세요.
 // 로그인 상태는 ./profile 폴더에 저장되어 export-wav.js 가 그대로 씁니다.
-const { chromium } = require('playwright');
+const { chromium } = require('playwright-core');
 
 (async () => {
   const context = await chromium.launchPersistentContext('./profile', {

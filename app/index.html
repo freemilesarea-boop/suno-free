@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>수노 WAV 다운로더</title>
+<style>
+  :root {
+    --bg: #111114; --panel: #1b1b20; --line: #2a2a31; --text: #ececf1; --dim: #9a9aa6;
+    --accent: #f5a524; --ok: #3ecf8e; --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  body { display: flex; flex-direction: column; padding: 18px; gap: 12px; }
+  h1 { font-size: 18px; margin: 0; display: flex; align-items: baseline; gap: 8px; }
+  h1 small { color: var(--dim); font-weight: 400; font-size: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1; min-width: 0; }
+  .label { color: var(--dim); font-size: 12px; }
+  .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button { font: inherit; border: 1px solid var(--line); background: #26262d; color: var(--text);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  button:hover { background: #303038; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1200; font-weight: 600; padding: 10px 16px; font-size: 15px; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.link { background: none; border: none; color: var(--dim); padding: 0; text-decoration: underline; font-size: 12px; }
+  #status { display: flex; gap: 10px; align-items: flex-start; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); margin-top: 6px; flex: none; }
+  #dot.busy { background: var(--accent); animation: pulse 1s infinite; }
+  #dot.ready { background: var(--ok); }
+  #dot.bad { background: var(--bad); }
+  @keyframes pulse { 50% { opacity: .3; } }
+  ol { margin: 0; padding-left: 20px; }
+  .steps li { color: var(--dim); }
+  #songs { list-style: none; padding: 0; margin: 0; max-height: 210px; overflow: auto; }
+  #songs li { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+  #songs li:last-child { border-bottom: none; }
+  #songs .st { width: 18px; text-align: center; flex: none; }
+  #songs .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #songs li.ok .st { color: var(--ok); }
+  #songs li.fail .st { color: var(--bad); }
+  #songs li.skip { color: var(--dim); }
+  #log { flex: 1; min-height: 80px; overflow: auto; margin: 0; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace;
+    color: var(--dim); white-space: pre-wrap; word-break: break-all; }
+  #update, #nochrome, #resultBox { display: none; }
+  #update { border-color: var(--accent); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <h1>수노 WAV 다운로더 <small id="ver"></small></h1>
+
+  <div class="panel row" id="update">
+    <div class="grow">새 버전 <b id="newVer"></b> 이 나왔어요.</div>
+    <button id="btnUpdate">받으러 가기</button>
+  </div>
+
+  <div class="panel">
+    <div class="label">저장 폴더</div>
+    <div class="row">
+      <div class="grow path" id="outDir"></div>
+      <button id="btnFolder">바꾸기</button>
+      <button id="btnOpenFolder">열기</button>
+    </div>
+  </div>
+
+  <div class="panel" id="status">
+    <div id="dot"></div>
+    <div class="grow">
+      <div id="statusText">준비 중...</div>
+      <div id="nochrome" style="margin-top:8px">
+        <button id="btnChrome">크롬 설치하러 가기</button>
+        <button id="btnRetry">다시 시도</button>
+      </div>
+      <div id="reopen" class="hidden" style="margin-top:8px"><button id="btnReopen">수노 다시 열기</button></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <button class="primary grow" id="btnStart" disabled>체크한 곡 받기</button>
+    <button id="btnStop" class="hidden">멈추기</button>
+  </div>
+
+  <div class="panel" id="help">
+    <ol class="steps">
+      <li>함께 열린 크롬 창에서 수노에 로그인 (처음 한 번만)</li>
+      <li>Create 화면에서 받을 곡 왼쪽 체크박스를 체크</li>
+      <li>위의 <b>[체크한 곡 받기]</b> → 곡마다 스튜디오를 거쳐 WAV 로 저장</li>
+    </ol>
+  </div>
+
+  <div class="panel hidden" id="songsBox">
+    <div class="row" style="margin-bottom:6px">
+      <div class="grow label" id="songsHead"></div>
+    </div>
+    <ul id="songs"></ul>
+    <div id="resultBox" style="margin-top:8px" class="row">
+      <div class="grow" id="resultText"></div>
+      <button id="btnOpenFolder2">폴더 열기</button>
+    </div>
+  </div>
+
+  <pre id="log"></pre>
+
+  <div class="row label">
+    <button class="link" id="btnLog">기록 파일 열기</button>
+    <span>·</span>
+    <button class="link" id="btnForget">이미 받은 곡 기록 지우기</button>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
