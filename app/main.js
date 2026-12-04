@@ -61,7 +61,7 @@ async function openSuno() {
           context = await engine.launchBrowser(PROFILE_DIR);
         } catch (e) {
           context = null;
-          if (/not found|distribution|Executable|ENOENT/i.test(e.message)) {
+          if (/CHROME_NOT_FOUND/.test(e.message)) {
             status('nochrome', '크롬(Google Chrome)이 설치돼 있어야 해요.');
           } else {
             status('error', '크롬을 켜지 못했어요: ' + e.message.split('\n')[0]);
