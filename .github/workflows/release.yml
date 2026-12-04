@@ -28,10 +28,24 @@ jobs:
       - run: npm install --no-audit --no-fund
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - name: 빌드
-        run: npx electron-builder --publish never
+      - name: 빌드 (윈도우)
+        if: runner.os == 'Windows'
+        run: npx electron-builder --win --publish never
+      - name: 빌드 (맥 — 칩 종류별로 하나씩, 디스크 이미지 충돌 방지)
+        if: runner.os == 'macOS'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          # 깃허브 맥 서버에서 hdiutil 이 'Resource busy' 로 실패하는 알려진 문제 완화
+          sudo pkill -9 XProtect >/dev/null 2>&1 || true
+          for arch in arm64 x64; do
+            for try in 1 2 3; do
+              npx electron-builder --mac dmg --$arch --publish never && break
+              echo "재시도 $try"; sleep 10
+              for v in /Volumes/SunoWAV*; do [ -d "$v" ] && hdiutil detach -force "$v"; done
+              [ $try = 3 ] && exit 1
+            done
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: app-${{ matrix.os }}
