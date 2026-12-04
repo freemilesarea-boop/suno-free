@@ -158,7 +158,7 @@ let CONTEXT = null; // 오류로 끝날 때도 크롬을 정상 종료하려고 
         icon: 'caution',
       });
     }
-    await uncheckAll(page); // 목록은 기억해뒀으니 체크는 풀고 한 곡씩 진행
+    await engine.clearSelection(page); // 목록은 기억해뒀으니 선택은 완전히 비우고 한 곡씩 진행
     console.log('\n체크된 곡 (체크는 풀고 한 곡씩 진행):');
     songs.forEach((s, i) => console.log(`  ${i + 1}. ${s.title || s.id}`));
   }

@@ -126,7 +126,7 @@ async function startBatch() {
       status('ready', '체크된 곡을 찾지 못했어요. 크롬의 Create 화면에서 곡 왼쪽 체크박스를 체크한 뒤 다시 눌러주세요.');
       return;
     }
-    await engine.uncheckAll(page);
+    await engine.clearSelection(page); // 곡 목록은 기억해뒀으니 선택은 완전히 비우고 한 곡씩
     log(`체크된 곡 ${songs.length}개:`);
     songs.forEach((s, i) => log(`  ${i + 1}. ${s.title || s.id}`));
     engine.configure({ outDir: settings.outDir });
