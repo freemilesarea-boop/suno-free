@@ -32,7 +32,8 @@ jobs:
           APP=$(ls -d dist/mac-arm64/*.app)
           echo "APP=$APP"
           codesign -dv --verbose=2 "$APP" 2>&1 | head -20 || true
-          BIN="$APP/Contents/MacOS/$(defaults read "$PWD/$APP/Contents/Info" CFBundleExecutable)"
+          BIN=$(ls -d "$APP"/Contents/MacOS/* | head -1)
+          echo "BIN=$BIN"
           set +e
           ELECTRON_ENABLE_LOGGING=1 "$BIN" --smoke-test > run.log 2>&1 &
           PID=$!
