@@ -1,0 +1,49 @@
+name: 맥 실행 테스트
+
+# 브랜치에 올릴 때마다: 맥 앱을 만들어서 실제로 켜보고, 죽으면 크래시 기록을 남김
+on:
+  push:
+    branches: ['claude/**']
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: 앱 만들기 (dmg 없이)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac dir --arm64 --publish never
+      - name: 켜보기
+        shell: bash
+        run: |
+          sw_vers
+          APP=$(ls -d dist/mac-arm64/*.app)
+          echo "APP=$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1 | head -20 || true
+          BIN="$APP/Contents/MacOS/$(defaults read "$PWD/$APP/Contents/Info" CFBundleExecutable)"
+          set +e
+          ELECTRON_ENABLE_LOGGING=1 "$BIN" --smoke-test > run.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 60); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null
+          wait $PID; CODE=$?
+          echo "exit code: $CODE"
+          tail -50 run.log
+          if ! grep -q SMOKE_OK run.log; then
+            echo "=== 크래시 기록 ==="
+            sleep 5
+            for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do echo "--- $f"; head -c 6000 "$f"; echo; done
+            exit 1
+          fi

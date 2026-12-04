@@ -238,6 +238,14 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => {
     createWindow();
+    // 빌드 확인용: 창이 뜨면 바로 종료 (GitHub 에서 자동 실행 테스트)
+    if (process.argv.includes('--smoke-test')) {
+      win.webContents.once('did-finish-load', () => {
+        console.log('SMOKE_OK');
+        setTimeout(() => app.exit(0), 500);
+      });
+      return;
+    }
     checkUpdate();
   });
   app.on('activate', () => {
