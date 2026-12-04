@@ -1,6 +1,6 @@
 name: 맥 실행 테스트
 
-# 브랜치에 올릴 때마다: 맥 앱을 만들어서 실제로 켜보고, 죽으면 크래시 기록을 남김
+# 브랜치에 올릴 때마다: 맥 앱을 만들어서 실제로 켜보고, 죽으면 기록을 남김
 on:
   push:
     branches: ['claude/**']
@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15]
+        variant: [raw-electron, as-is, no-resign, ascii-name, ascii-no-resign]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,30 +22,43 @@ jobs:
       - run: npm install --no-audit --no-fund
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - name: 앱 만들기 (dmg 없이)
+      - name: 앱 만들기
+        if: matrix.variant != 'raw-electron'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac dir --arm64 --publish never
+        shell: bash
+        run: |
+          EXTRA=""
+          case "${{ matrix.variant }}" in
+            no-resign) EXTRA="-c.afterPack=null" ;;
+            ascii-name) EXTRA="-c.productName=SunoWAV" ;;
+            ascii-no-resign) EXTRA="-c.productName=SunoWAV -c.afterPack=null" ;;
+          esac
+          npx electron-builder --mac dir --arm64 --publish never $EXTRA
       - name: 켜보기
         shell: bash
         run: |
-          sw_vers
-          APP=$(ls -d dist/mac-arm64/*.app)
-          echo "APP=$APP"
-          codesign -dv --verbose=2 "$APP" 2>&1 | head -20 || true
-          BIN=$(ls -d "$APP"/Contents/MacOS/* | head -1)
+          sw_vers -productVersion
+          if [ "${{ matrix.variant }}" = raw-electron ]; then
+            BIN=node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
+            ARGS=". --smoke-test"
+          else
+            APP=$(ls -d dist/mac-arm64/*.app)
+            codesign -dv "$APP" 2>&1 | grep -E "flags|hashes" || true
+            codesign --verify --deep --strict "$APP" && echo "서명 검증 OK" || echo "서명 검증 실패"
+            BIN=$(ls -d "$APP"/Contents/MacOS/* | head -1)
+            ARGS="--smoke-test"
+          fi
           echo "BIN=$BIN"
           set +e
-          ELECTRON_ENABLE_LOGGING=1 "$BIN" --smoke-test > run.log 2>&1 &
+          ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1 "$BIN" $ARGS > run.log 2>&1 &
           PID=$!
           for i in $(seq 1 60); do kill -0 $PID 2>/dev/null || break; sleep 1; done
           kill $PID 2>/dev/null
           wait $PID; CODE=$?
           echo "exit code: $CODE"
-          tail -50 run.log
-          if ! grep -q SMOKE_OK run.log; then
-            echo "=== 크래시 기록 ==="
-            sleep 5
-            for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do echo "--- $f"; head -c 6000 "$f"; echo; done
-            exit 1
-          fi
+          tail -40 run.log
+          grep -q SMOKE_OK run.log && echo "RESULT ${{ matrix.variant }}: OK" && exit 0
+          echo "RESULT ${{ matrix.variant }}: CRASH"
+          ls -t ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -3
+          exit 1
