@@ -1,6 +1,6 @@
 {
   "name": "suno-wav-downloader",
-  "productName": "수노 WAV 다운로더",
+  "productName": "SunoWAV",
   "version": "1.0.0",
   "private": true,
   "description": "수노 스튜디오(싱글트랙 → 익스포트 → WAV) 다운로드를 자동 클릭으로 반복",
@@ -25,7 +25,7 @@
   },
   "build": {
     "appId": "io.github.suno-free.wav-downloader",
-    "productName": "수노 WAV 다운로더",
+    "productName": "SunoWAV",
     "artifactName": "SunoWAV-${version}-${os}-${arch}.${ext}",
     "files": [
       "app/**",

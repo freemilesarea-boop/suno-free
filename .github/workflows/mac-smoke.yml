@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
-        variant: [raw-electron, as-is, no-resign, ascii-name, ascii-no-resign]
+        os: [macos-15, macos-26]
+        variant: [as-is]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
