@@ -122,6 +122,7 @@ async function startBatch() {
     // 사용자가 다른 탭에서 체크했을 수도 있으니 수노 Create 탭을 찾음
     const tabs = context.pages().filter((p) => /\/create/.test(p.url()));
     if (tabs.length) page = tabs[tabs.length - 1];
+    log(`수노 WAV 다운로더 v${app.getVersion()} (${process.platform === 'darwin' ? '맥' : process.platform === 'win32' ? '윈도우' : process.platform})`);
     const bad = engine.checkOutDir(settings.outDir);
     if (bad) {
       log('저장 폴더 문제: ' + bad);

@@ -1,0 +1,25 @@
+<html><head><meta charset="utf-8"><title>Something I (Export) | Suno</title>
+<style>body{background:#fff;color:#111;font-family:sans-serif}.box{display:flex;flex-direction:column;gap:4px;padding:4px;width:440px}
+button.f{display:flex;width:100%;align-items:center;justify-content:space-between;border-radius:8px;padding:14px 16px;border:0;background:rgb(244,244,245);color:#111}
+button.f:hover{background:rgb(228,228,231)}button.f.on{background:rgb(24,24,27);color:#fff}</style></head><body>
+<button aria-haspopup="menu" aria-label="More options for Something I (Export)" onclick="o.hidden=false">⋯</button>
+<div id="o" hidden><span onclick="o.hidden=true;setTimeout(()=>{d.hidden=false},300)">Download</span></div>
+<div id="d" hidden><h2>Download<br>'Something I'</h2>
+<div class="box">
+<button class="f on" data-f="M4A"><span>M4A</span></button>
+<button class="f" data-f="MP3"><span>MP3</span></button>
+<button class="f" data-f="WAV"><span>WAV</span></button>
+<button class="f" data-f="MP4"><span>MP4 video asset</span></button>
+<button class="f"><span>Stems &amp; MIDI</span><span>Manage</span></button>
+</div>
+<button id="dl" onclick="dlClick()">Download</button>
+<p>You've unlocked this song.</p></div>
+<script>
+// 수노처럼 형식 여러 개를 켜고 끌 수 있음 (MULTI_MODE: all = 켜진 형식 모두 연달아 받음, first = 첫 형식만)
+const MODE = location.search.includes('first') || window.MOCK_FIRST ? 'first' : 'all';
+document.querySelectorAll('button.f[data-f]').forEach(b=>b.onclick=()=>{b.classList.toggle('on');prep()});
+function prep(){dl.disabled=true;dl.textContent='Preparing...';setTimeout(()=>{dl.disabled=false;dl.textContent='Download'},1500)}
+function get(f){const a=document.createElement("a");a.href=f==="WAV"?"/a.wav":"/a.mp3";a.download=f==="WAV"?"a.wav":"a."+f.toLowerCase();document.body.appendChild(a);a.click()}
+function dlClick(){const on=[...document.querySelectorAll('button.f.on')].map(b=>b.dataset.f);if(!on.length)return;
+ if(MODE==='first')return get(on[0]);on.forEach((f,i)=>setTimeout(()=>get(f),i*800))}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")o.hidden=true})</script></body></html>

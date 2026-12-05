@@ -1,4 +1,4 @@
-name: 윈도우 실제 받기 테스트
+name: 윈도우·맥 실제 받기 테스트
 
 # 브랜치에 올릴 때마다: 윈도우용 앱(exe)을 만들어 진짜 크롬으로 가짜 수노에서 곡을 받아보고
 # 한글·띄어쓰기 폴더(C:\루베르 컨텐츠 스튜디오)에 진짜 WAV 가 들어갔는지 확인
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [multi, multifirst, rows, dropdown, buttons]
+        variant: [light, multi, multifirst, rows, dropdown, buttons]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,3 +56,35 @@ jobs:
         with:
           name: e2e-${{ matrix.variant }}
           path: out
+
+  mac-e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [light, multi, buttons]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: 맥 앱 만들기
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac dir --arm64 --publish never
+      - name: 맥 앱으로 받아보기
+        env:
+          SUNO_CREATE_URL: http://localhost:8766/create.html
+          SUNO_SONG_BASE: http://localhost:8766/song/
+          SUNOWAV_OUTDIR: ${{ runner.temp }}/수노 WAV 테스트
+          MIN_GAP_MS: '10'
+          MAX_GAP_MS: '20'
+        run: |
+          node test/mock-server.js 8766 ${{ matrix.variant }} &
+          sleep 2
+          BIN=$(ls -d dist/mac-arm64/*.app/Contents/MacOS/* | head -1)
+          "$BIN" --e2e-test 2>&1 | grep -vE "^\s*· 단계" | tail -60
+          test "${PIPESTATUS[0]}" = 0
