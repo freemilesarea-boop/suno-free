@@ -22,6 +22,8 @@ jobs:
       - run: npm install --no-audit --no-fund
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: 폴더 만들기·쓰기 확인 (C:\ 등)
+        run: node test/win-folder.js
       - name: 앱 만들기 (설치 안 하는 폴더 버전)
         run: npx electron-builder --win dir --x64 --publish never
       - name: 가짜 수노 켜기

@@ -28,7 +28,7 @@ function loadSettings() {
   }
 }
 function saveSettings(s) {
-  fs.mkdirSync(USER, { recursive: true });
+  engine.ensureDir(USER);
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(s, null, 2));
 }
 const settings = loadSettings();
@@ -122,6 +122,12 @@ async function startBatch() {
     // 사용자가 다른 탭에서 체크했을 수도 있으니 수노 Create 탭을 찾음
     const tabs = context.pages().filter((p) => /\/create/.test(p.url()));
     if (tabs.length) page = tabs[tabs.length - 1];
+    const bad = engine.checkOutDir(settings.outDir);
+    if (bad) {
+      log('저장 폴더 문제: ' + bad);
+      status('ready', bad);
+      return;
+    }
     status('reading', '체크한 곡 읽는 중...');
     const songs = await engine.readCheckedSongsRetry(page);
     if (!songs.length) {
@@ -178,21 +184,37 @@ ipcMain.handle('stop', () => {
   status('running', '지금 받는 곡까지만 받고 멈춰요...');
 });
 ipcMain.handle('choose-folder', async () => {
-  fs.mkdirSync(settings.outDir, { recursive: true });
+  // 지금 폴더가 없거나 못 쓰는 곳이어도 고르는 창은 항상 열림
+  let defaultPath = settings.outDir;
+  try {
+    if (!fs.statSync(defaultPath).isDirectory()) defaultPath = app.getPath('music');
+  } catch (e) {
+    defaultPath = app.getPath('music');
+  }
   const r = await dialog.showOpenDialog(win, {
     title: 'WAV 파일을 저장할 폴더',
-    defaultPath: settings.outDir,
+    defaultPath,
     properties: ['openDirectory', 'createDirectory'],
   });
   if (!r.canceled && r.filePaths[0]) {
+    const bad = engine.checkOutDir(r.filePaths[0]);
+    if (bad) {
+      await dialog.showMessageBox(win, { type: 'warning', message: '이 폴더에는 저장할 수 없어요', detail: bad });
+      return settings.outDir;
+    }
     settings.outDir = r.filePaths[0];
     saveSettings(settings);
     engine.configure({ outDir: settings.outDir });
+    log('저장 폴더 바뀜: ' + settings.outDir);
   }
   return settings.outDir;
 });
 ipcMain.handle('open-folder', () => {
-  fs.mkdirSync(settings.outDir, { recursive: true });
+  try {
+    engine.ensureDir(settings.outDir);
+  } catch (e) {
+    log('폴더를 열 수 없어요: ' + e.message);
+  }
   return shell.openPath(settings.outDir);
 });
 ipcMain.handle('open-log', () => shell.openPath(LOG_FILE));

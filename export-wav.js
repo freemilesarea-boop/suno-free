@@ -82,7 +82,7 @@ async function chooseOutDir() {
   let last = fs.existsSync(LAST_DIR_FILE) ? fs.readFileSync(LAST_DIR_FILE, 'utf8').trim() : '';
   if (!last || !fs.existsSync(last)) last = OUT_DIR;
   if (process.platform !== 'darwin' || process.env.PW_HEADLESS === '1') return last;
-  fs.mkdirSync(last, { recursive: true });
+  engine.ensureDir(last);
   const script = `POSIX path of (choose folder with prompt "WAV 파일을 저장할 폴더를 고르세요" default location (POSIX file ${JSON.stringify(last)}))`;
   try {
     const picked = await osa(script);
@@ -99,7 +99,7 @@ let CONTEXT = null; // 오류로 끝날 때도 크롬을 정상 종료하려고 
 
 (async () => {
   engine.configure({ createUrl: CREATE_URL, songUrl: SONG_URL, debugDir: DEBUG_DIR, debug: DEBUG });
-  fs.mkdirSync(DEBUG_DIR, { recursive: true });
+  engine.ensureDir(DEBUG_DIR);
 
   console.log(`${since()} 프로그램 시작`);
   // 폴더 고르는 동안 크롬도 같이 띄워서 수노를 미리 불러옴 (기다리는 시간 단축)
@@ -117,7 +117,7 @@ let CONTEXT = null; // 오류로 끝날 때도 크롬을 정상 종료하려고 
 
   OUT_DIR = await outDirP;
   console.log(`${since()} 폴더 선택 끝`);
-  fs.mkdirSync(OUT_DIR, { recursive: true });
+  engine.ensureDir(OUT_DIR);
   fs.writeFileSync(LAST_DIR_FILE, OUT_DIR);
   engine.configure({ outDir: OUT_DIR });
   console.log(`저장 폴더: ${OUT_DIR}`);
