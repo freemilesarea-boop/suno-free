@@ -1,0 +1,8 @@
+<html><head><meta charset="utf-8"><title>Something I (Export) | Suno</title></head><body>
+<span hidden>Download</span>
+<button aria-haspopup="menu" aria-label="More options for Something I (Export)" onclick="o.hidden=false">⋯</button>
+<div id="o" hidden><span onclick="if(Date.now()-T0<0)return;o.hidden=true;setTimeout(()=>{d.hidden=false;dl.disabled=true;setTimeout(()=>dl.disabled=false,5000)},500)">Download</span></div>
+<div id="d" hidden><button id="f" onclick="w.hidden=false">M4A</button><div id="w" hidden><button onclick="f.textContent='WAV';w.hidden=true">WAV</button></div>
+<button id="dl" onclick="dlClick()">Download</button></div>
+<script>function dlClick(){if(!window.k){window.k=1;const t=document.createElement("div");t.textContent="Oop, we can't locate the asset. That's on us.";document.body.appendChild(t);setTimeout(()=>t.remove(),4000);return}if(f.textContent!=="WAV"){return}setTimeout(()=>{const a=document.createElement("a");a.href="/a.wav";a.download="a.wav";document.body.appendChild(a);a.click()},500)}
+var T0=Date.now();document.addEventListener("keydown",e=>{if(e.key==="Escape")o.hidden=true})</script></body></html>

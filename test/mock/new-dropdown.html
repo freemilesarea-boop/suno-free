@@ -1,0 +1,10 @@
+<html><head><meta charset="utf-8"><title>Something I (Export) | Suno</title></head><body>
+<button aria-haspopup="menu" aria-label="More options for Something I (Export)" onclick="o.hidden=false">⋯</button>
+<div id="o" hidden><span onclick="o.hidden=true;setTimeout(()=>{d.hidden=false},300)">Download</span></div>
+<div id="d" role="dialog" hidden><h3>Download</h3>
+<button id="f" aria-haspopup="listbox" onclick="w.hidden=!w.hidden"><span id="fv">MP3</span> <svg width="8" height="8"></svg></button>
+<div id="w" role="listbox" hidden><div role="option" onclick="pick('M4A')">M4A</div><div role="option" onclick="pick('MP3')">MP3</div><div role="option" onclick="pick('WAV')">WAV</div></div>
+<button id="dl" onclick="dlClick()">Download</button></div>
+<script>function pick(v){fv.textContent=v;w.hidden=true}
+function dlClick(){const isW=fv.textContent==="WAV";setTimeout(()=>{const a=document.createElement("a");a.href=isW?"/a.wav":"/a.mp3";a.download=isW?"a.wav":"a.mp3";document.body.appendChild(a);a.click()},300)}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")o.hidden=true})</script></body></html>

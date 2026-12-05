@@ -1,0 +1,56 @@
+name: 윈도우 실제 받기 테스트
+
+# 브랜치에 올릴 때마다: 윈도우용 앱(exe)을 만들어 진짜 크롬으로 가짜 수노에서 곡을 받아보고
+# 한글·띄어쓰기 폴더(C:\루베르 컨텐츠 스튜디오)에 진짜 WAV 가 들어갔는지 확인
+on:
+  push:
+    branches: ['claude/**']
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [rows, dropdown, buttons]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: 앱 만들기 (설치 안 하는 폴더 버전)
+        run: npx electron-builder --win dir --x64 --publish never
+      - name: 가짜 수노 켜기
+        shell: pwsh
+        run: Start-Process -FilePath node -ArgumentList 'test/mock-server.js','8766','${{ matrix.variant }}' -WindowStyle Hidden
+      - name: 앱으로 받아보기
+        shell: pwsh
+        env:
+          SUNO_CREATE_URL: http://localhost:8766/create.html
+          SUNO_SONG_BASE: http://localhost:8766/song/
+          SUNOWAV_OUTDIR: C:\루베르 컨텐츠 스튜디오
+          MIN_GAP_MS: '10'
+          MAX_GAP_MS: '20'
+        run: |
+          $exe = Get-ChildItem dist\win-unpacked\*.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '--e2e-test' -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Host '시간 초과' }
+          $log = Get-ChildItem $env:APPDATA -Recurse -Filter last-run.log -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($log) { Get-Content $log.FullName -Encoding utf8 } else { Write-Host '기록 파일 없음' }
+          Get-ChildItem $env:SUNOWAV_OUTDIR -ErrorAction SilentlyContinue | Format-Table Name, Length
+          if ($p.ExitCode -ne 0) { Write-Host "종료 코드 $($p.ExitCode)"; exit 1 }
+      - name: 실패 화면 모으기
+        if: failure()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Get-ChildItem $env:APPDATA -Recurse -Include *.png,*.log -ErrorAction SilentlyContinue | Copy-Item -Destination out
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-${{ matrix.variant }}
+          path: out

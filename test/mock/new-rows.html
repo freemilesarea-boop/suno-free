@@ -1,0 +1,16 @@
+<html><head><meta charset="utf-8"><title>Something I (Export) | Suno</title>
+<style>body{background:#111;color:#eee}.r{background:#2a2a2a;padding:14px;margin:6px;width:420px;cursor:pointer}.r.s{background:#f3efe8;color:#111}</style></head><body>
+<button aria-haspopup="menu" aria-label="More options for Something I (Export)" onclick="o.hidden=false">⋯</button>
+<div id="o" hidden><span onclick="o.hidden=true;setTimeout(()=>{d.hidden=false;pick('MP3')},300)">Download</span></div>
+<div id="d" role="dialog" hidden><h2>Download<br>'Something I'</h2>
+<div class="r" data-f="M4A"><span>M4A</span></div>
+<div class="r" data-f="MP3"><span>MP3</span><svg width="10" height="10"></svg></div>
+<div class="r" data-f="WAV"><span>WAV</span></div>
+<div class="r" data-f="MP4"><span>MP4 video asset</span></div>
+<div class="r"><span>Stems &amp; MIDI</span> <span>Manage</span></div>
+<button id="dl" onclick="dlClick()" disabled>Preparing...</button>
+<p>You've unlocked this song.</p></div>
+<script>var cur;document.querySelectorAll('.r[data-f]').forEach(r=>r.onclick=()=>pick(r.dataset.f));
+function pick(v){cur=v;document.querySelectorAll('.r').forEach(r=>r.classList.toggle('s',r.dataset.f===v));dl.disabled=true;dl.textContent='Preparing...';setTimeout(()=>{dl.disabled=false;dl.textContent='Download'},v==='WAV'?4000:1500)}
+function dlClick(){const isW=cur==="WAV";const a=document.createElement("a");a.href=isW?"/a.wav":"/a.mp3";a.download=isW?"a.wav":"a.mp3";document.body.appendChild(a);a.click()}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")o.hidden=true})</script></body></html>

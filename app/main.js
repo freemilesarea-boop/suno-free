@@ -33,6 +33,8 @@ function saveSettings(s) {
 }
 const settings = loadSettings();
 if (!settings.outDir) settings.outDir = path.join(app.getPath('music'), '수노 WAV');
+// 자동 테스트(--e2e-test)에서는 저장 폴더를 지정
+if (process.env.SUNOWAV_OUTDIR) settings.outDir = process.env.SUNOWAV_OUTDIR;
 
 // ── 창으로 보내기 ──
 const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch, data);
@@ -244,6 +246,33 @@ if (!app.requestSingleInstanceLock()) {
         console.log('SMOKE_OK');
         setTimeout(() => app.exit(0), 500);
       });
+      return;
+    }
+    // 자동 테스트: 가짜 수노(SUNO_CREATE_URL)에서 체크된 곡을 실제로 받아보고 결과 출력 후 종료
+    if (process.argv.includes('--e2e-test')) {
+      (async () => {
+        let code = 1;
+        try {
+          await openSuno();
+          if (!page) throw new Error('수노 화면을 못 엶');
+          await startBatch();
+          const files = fs.existsSync(settings.outDir) ? fs.readdirSync(settings.outDir) : [];
+          log('E2E 저장 폴더: ' + settings.outDir);
+          for (const f of files) {
+            const b = fs.readFileSync(path.join(settings.outDir, f));
+            log(`E2E 파일: ${f} (${b.length} bytes, 머리 ${b.toString('latin1', 0, 4)}/${b.toString('latin1', 8, 12)})`);
+          }
+          const wavs = files.filter((f) => /\.wav$/.test(f) && fs.readFileSync(path.join(settings.outDir, f)).toString('latin1', 8, 12) === 'WAVE');
+          const want = +(process.env.E2E_EXPECT || 2);
+          code = wavs.length === want && wavs.length === files.length ? 0 : 1;
+          log(code === 0 ? 'E2E_OK' : `E2E_FAIL (진짜 WAV ${wavs.length}개 / 기대 ${want}개 / 폴더 안 파일 ${files.length}개)`);
+        } catch (e) {
+          log('E2E_FAIL ' + e.stack);
+        }
+        if (context) await context.close().catch(() => {});
+        quitting = true;
+        app.exit(code);
+      })();
       return;
     }
     checkUpdate();
