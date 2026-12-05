@@ -69,7 +69,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la out
-          gh release create "$GITHUB_REF_NAME" out/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "수노 WAV 다운로더 $GITHUB_REF_NAME" \
-            --notes-file .github/release-notes.md
+          # GitHub 웹에서 릴리즈를 먼저 만들어 태그를 붙인 경우엔 파일만 올림
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "수노 WAV 다운로더 $GITHUB_REF_NAME" --notes-file .github/release-notes.md --draft=false --latest
+          else
+            gh release create "$GITHUB_REF_NAME" out/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "수노 WAV 다운로더 $GITHUB_REF_NAME" \
+              --notes-file .github/release-notes.md
+          fi
