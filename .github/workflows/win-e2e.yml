@@ -24,6 +24,9 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - name: 폴더 만들기·쓰기 확인 (C:\ 등)
         run: node test/win-folder.js
+      - name: 연결 끊긴 크롬이 남아 있어도 다시 켜지는지
+        if: matrix.variant == 'multi'
+        run: node test/orphan.js
       - name: 앱 만들기 (설치 안 하는 폴더 버전)
         run: npx electron-builder --win dir --x64 --publish never
       - name: 가짜 수노 켜기
@@ -71,6 +74,9 @@ jobs:
       - run: npm install --no-audit --no-fund
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: 연결 끊긴 크롬이 남아 있어도 다시 켜지는지
+        if: matrix.variant == 'multi'
+        run: node test/orphan.js
       - name: 맥 앱 만들기
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
