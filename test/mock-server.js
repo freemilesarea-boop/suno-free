@@ -9,7 +9,10 @@ http
   .createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);
     if (p === '/' || p.startsWith('/create')) p = '/create.html';
-    if (p === '/new.html') p = `/new-${variant}.html`;
+    // 'multi-newtab' 처럼 -newtab 이 붙으면 스튜디오가 새 탭으로 열리는 수노를 흉내냄
+    const base = variant.replace(/-newtab$/, '');
+    if (p === '/new.html') p = `/new-${base}.html`;
+    if (p === '/studio.html' && variant.endsWith('-newtab')) p = '/studio-newtab.html';
     // 진짜 수노 WAV 처럼 큰 파일(기본 40MB)을 천천히 보냄
     if (p === '/a.wav') {
       const size = +(process.env.MOCK_WAV_MB || 40) * 1048576;

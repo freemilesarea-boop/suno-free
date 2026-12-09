@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [light, multi, multifirst, rows, dropdown, buttons]
+        variant: [light, multi, multi-newtab, multifirst, rows, dropdown, buttons]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
