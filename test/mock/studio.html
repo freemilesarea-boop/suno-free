@@ -1,5 +1,7 @@
 <html><head><meta charset="utf-8"><title>Studio | Suno</title></head><body><a href="/create.html">Create</a>
-<button>Single-track Use the full mix</button>
+<div id="ois" role="dialog"><h2>Open in Studio</h2><div>Open Original Project</div><button>In My Favorite Light</button>
+<!-- 수노처럼: 창이 막 뜬 직후 첫 클릭은 안 먹고, 그다음 클릭에 창이 닫힘 -->
+<button onclick="if(!window.st){window.st=1;return}ois.remove()">Single-track Use the full mix</button><button>Multi-track Separate stems (50 credits)</button></div>
 <button aria-label="Export menu" onclick="if(!window.c){window.c=1;return}m.hidden=false">⇩</button>
 <div id="m" hidden><button onclick="setTimeout(()=>t.hidden=false,4000)">Full Song</button></div>
 <div id="t" hidden><a href="/new.html" target="_blank">Go to Song</a></div>
