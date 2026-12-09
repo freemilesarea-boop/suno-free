@@ -48,6 +48,23 @@ jobs:
           if ($log) { Get-Content $log.FullName -Encoding utf8 } else { Write-Host '기록 파일 없음' }
           Get-ChildItem $env:SUNOWAV_OUTDIR -ErrorAction SilentlyContinue | Format-Table Name, Length
           if ($p.ExitCode -ne 0) { Write-Host "종료 코드 $($p.ExitCode)"; exit 1 }
+      - name: 크롬 창을 최소화한 채로 받아보기
+        if: matrix.variant == 'multi'
+        shell: pwsh
+        env:
+          SUNO_CREATE_URL: http://localhost:8766/create.html
+          SUNO_SONG_BASE: http://localhost:8766/song/
+          SUNOWAV_OUTDIR: C:\최소화 테스트
+          E2E_MINIMIZE: '1'
+          MIN_GAP_MS: '10'
+          MAX_GAP_MS: '20'
+        run: |
+          $exe = Get-ChildItem dist\win-unpacked\*.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList '--e2e-test' -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Host '시간 초과' }
+          $log = Get-ChildItem $env:APPDATA -Recurse -Filter last-run.log -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($log) { Get-Content $log.FullName -Encoding utf8 | Select-String -Pattern 'E2E|✘|최소화|형식:' }
+          if ($p.ExitCode -ne 0) { Write-Host "종료 코드 $($p.ExitCode)"; exit 1 }
       - name: 실패 화면 모으기
         if: failure()
         shell: pwsh

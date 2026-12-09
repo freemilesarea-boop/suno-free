@@ -278,6 +278,13 @@ if (!app.requestSingleInstanceLock()) {
         try {
           await openSuno();
           if (!page) throw new Error('수노 화면을 못 엶');
+          if (process.env.E2E_MINIMIZE) {
+            // 크롬 창을 최소화해 둔 채로도 받아지는지 (윈도우가 가려진 크롬을 멈추는 문제 확인용)
+            const cdp = await page.context().newCDPSession(page);
+            const { windowId } = await cdp.send('Browser.getWindowForTarget');
+            await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+            log('E2E: 크롬 창 최소화함');
+          }
           await startBatch();
           const files = fs.existsSync(settings.outDir) ? fs.readdirSync(settings.outDir) : [];
           log('E2E 저장 폴더: ' + settings.outDir);
