@@ -59,6 +59,8 @@ jobs:
           MIN_GAP_MS: '10'
           MAX_GAP_MS: '20'
         run: |
+          # 앞 단계에서 받은 기록이 있으면 '이미 받음'으로 건너뛰므로 지움
+          Get-ChildItem $env:APPDATA -Recurse -Filter done.json -ErrorAction SilentlyContinue | Remove-Item -Force
           $exe = Get-ChildItem dist\win-unpacked\*.exe | Select-Object -First 1
           $p = Start-Process -FilePath $exe.FullName -ArgumentList '--e2e-test' -PassThru
           if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Host '시간 초과' }
