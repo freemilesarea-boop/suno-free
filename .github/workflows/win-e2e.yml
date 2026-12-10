@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [light, multi, multi-newtab, multifirst, rows, dropdown, buttons]
+        variant: [light, multi, multi-newtab, multifirst, rows, dropdown, buttons, slow]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [light, multi, buttons]
+        variant: [light, multi, buttons, slow]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
